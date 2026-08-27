@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ECU OBD2 — Live Data & Diagnostics</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">⬡ ECU <span>OBD2</span></div>
+    <div class="topbar-status">
+      <span id="conn-dot" class="dot off"></span>
+      <span id="conn-text" class="conn-text">Disconnected</span>
+      <span id="proto-badge" class="badge hidden"></span>
+      <span id="engine-badge" class="badge hidden"></span>
+      <span id="mil-lamp" class="mil hidden">⚠ CHECK ENGINE</span>
+      <span id="vin" class="vin" title="Vehicle Identification Number"></span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Connection -->
+    <section class="card">
+      <h2>Connection</h2>
+      <div class="controls-row">
+        <label>Device
+          <select id="device">
+            <option value="sim">Simulator (demo, no hardware)</option>
+            <option value="bluetooth">ELM327 — Bluetooth (BLE)</option>
+            <option value="serial">ELM327 — USB Serial</option>
+          </select>
+        </label>
+        <label>Protocol
+          <select id="protocol">
+            <option value="auto">Auto detect</option>
+            <option value="CAN413">CAN 413 (many Asian/Chinese cars)</option>
+            <option value="CAN250">CAN 250 (many European/American cars)</option>
+            <option value="ISO9141">ISO 9141 (KWP)</option>
+            <option value="VPW">J1850 VPW (GM)</option>
+            <option value="PWM">J1850 PWM (Ford/Chrysler)</option>
+          </select>
+        </label>
+        <label id="baud-label" class="hidden">Baud rate
+          <select id="baud">
+            <option value="9600" selected>9600 (default)</option>
+            <option value="38400">38400</option>
+            <option value="115200">115200</option>
+          </select>
+        </label>
+        <label>Poll interval
+          <select id="interval">
+            <option value="150">150 ms (fast)</option>
+            <option value="250" selected>250 ms</option>
+            <option value="500">500 ms</option>
+            <option value="1000">1000 ms</option>
+          </select>
+        </label>
+        <label>Units
+          <select id="units">
+            <option value="metric" selected>Metric (km/h, °C)</option>
+            <option value="imperial">Imperial (mph, °F)</option>
+          </select>
+        </label>
+        <button id="connect-btn" class="btn primary">Connect</button>
+      </div>
+    </section>
+
+    <!-- Simulator controls -->
+    <section class="card hidden" id="sim-panel">
+      <h2>Simulator controls</h2>
+      <div class="controls-row">
+        <label class="switch">
+          <input type="checkbox" id="sim-ignition" />
+          <span>Engine ignition</span>
+        </label>
+        <label class="slider-label">
+          Throttle
+          <input type="range" id="sim-throttle" min="0" max="100" value="0" />
+          <span id="sim-throttle-val" class="mono">0%</span>
+        </label>
+        <label>Test DTC
+          <select id="sim-dtc"></select>
+        </label>
+        <button id="sim-inject" class="btn">Inject DTC</button>
+        <button id="sim-clear" class="btn ghost">Clear via OBD (04)</button>
+      </div>
+    </section>
+
+    <!-- Gauges -->
+    <section class="gauge-grid hidden" id="gauge-grid">
+      <div class="gauge card"><div class="gauge-box" id="gauge-rpm"></div></div>
+      <div class="gauge card"><div class="gauge-box" id="gauge-speed"></div></div>
+      <div class="gauge card"><div class="gauge-box" id="gauge-coolant"></div></div>
+      <div class="gauge card"><div class="gauge-box" id="gauge-fuel"></div></div>
+    </section>
+
+    <!-- Secondary tiles -->
+    <section class="tile-grid hidden" id="tile-grid">
+      <div class="tile"><span class="tile-label">THROTTLE</span><span class="tile-value" id="tile-throttle">—</span></div>
+      <div class="tile"><span class="tile-label">INTAKE AIR TEMP</span><span class="tile-value" id="tile-airtemp">—</span></div>
+      <div class="tile"><span class="tile-label">MAF</span><span class="tile-value" id="tile-maf">—</span></div>
+      <div class="tile"><span class="tile-label">SYSTEM VOLTAGE</span><span class="tile-value" id="tile-voltage">—</span></div>
+      <div class="tile"><span class="tile-label">MANIFOLD PRESSURE</span><span class="tile-value" id="tile-map">—</span></div>
+      <div class="tile"><span class="tile-label">O2 SENSOR 1</span><span class="tile-value" id="tile-o2">—</span></div>
+      <div class="tile"><span class="tile-label">FUEL TRIM (ST B1)</span><span class="tile-value" id="tile-trimst">—</span></div>
+      <div class="tile"><span class="tile-label">FUEL TRIM (LT B1)</span><span class="tile-value" id="tile-trimlt">—</span></div>
+    </section>
+
+    <div class="bottom-grid">
+      <!-- DTCs -->
+      <section class="card">
+        <div class="card-head">
+          <h2>Diagnostic Trouble Codes</h2>
+          <div class="card-actions">
+            <button id="dtc-read" class="btn small">Read (03)</button>
+            <button id="dtc-clear" class="btn small danger">Clear (04)</button>
+          </div>
+        </div>
+        <div id="readiness" class="readiness hidden"></div>
+        <ul id="dtc-list" class="dtc-list">
+          <li class="dtc-empty">Not read yet — connect and press “Read (03)”.</li>
+        </ul>
+        <div id="freeze" class="freeze hidden"></div>
+      </section>
+
+      <!-- Protocol log -->
+      <section class="card log-card">
+        <div class="card-head">
+          <h2>Protocol log</h2>
+          <div class="card-actions">
+            <button id="log-clear" class="btn small ghost">Clear</button>
+          </div>
+        </div>
+        <div id="log" class="log"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    ECU OBD2 — web OBD-II tool (ELM327 line protocol, SAE J1979). Simulator mode needs no hardware;
+    BLE/Serial require a real ELM327 adapter. For diagnosis reference only.
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="js/ui/app.js"></script>
+</body>
+</html>
