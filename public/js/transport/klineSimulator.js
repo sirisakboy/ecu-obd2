@@ -2,7 +2,7 @@
 // exercised in the browser with no hardware. Mirrors the commands eculib uses:
 // ping (FE 72), diag (72 00 F0), state/tables (72 71 x), faults (72 73/74 x),
 // and the 7b/7d/7e recovery/write/erase handshakes.
-import { formatMessage, checksum8bitHonda } from '../honda/kline.js';
+import { formatMessage, checksum8bitHonda, addressFromBytes } from '../honda/kline.js';
 
 /** Response mtype per eculib's validation rules. */
 function respMtype(reqMtype) {
@@ -17,11 +17,22 @@ const codeToBytes = (code) => {
   return [parseInt(m[1], 16), parseInt(m[2], 16)];
 };
 
+// Deterministic virtual ROM (128 KB) so read/write/verify loops are testable.
+function buildRom(size = 0x20000) {
+  const rom = new Uint8Array(size);
+  for (let i = 0; i < size; i++) rom[i] = ((i * 7) + ((i >> 8) & 0xff) * 3) & 0xff;
+  const header = 'HONDA-ROM-SIM-ECU-01\0\0';
+  for (let i = 0; i < header.length && i < size; i++) rom[i] = header.charCodeAt(i);
+  for (let i = 0; i < 32 && 0x100 + i < size; i++) rom[0x100 + i] = (i * 13) & 0xff; // fake calib block
+  return rom;
+}
+
 export function createKlineSimulator({ log = () => {} } = {}) {
   const state = {
     ignition: true,
     currentFaults: [], // e.g. ['19-01']
     pastFaults: ['01-02'],
+    rom: buildRom(),
     version: [0x01, 0x00, 0x00, 0x08, 0x00, 0x12, 0x34, 0x56],
     tables: {
       0x10: [0x00, 0x04, 0x00, 0x10, 0x00],
@@ -122,13 +133,28 @@ export function createKlineSimulator({ log = () => {} } = {}) {
     } else if (f0 === 0x7b) {
       response = respMsg(mtype, [0x00]); // recover-new capable
     } else if (f0 === 0x7e) {
-      const s1 = data[1];
-      if (s1 === 0x01 && data.length >= 3 && data[2] === 0x00 && data[0] === 0x01) {
+      const s1 = data[0];
+      const s2 = data[1];
+      if (s1 === 0x01 && s2 === 0x00 && data.length === 3) {
         response = respMsg(mtype, [0x00, 0x01]); // write-capable check
-      } else if (data[0] === 0x01 && data[1] === 0x05) {
-        response = respMsg(mtype, [0x01, state.eraseDone ? 0x00 : 0x01]); // erase status
-      } else if (data[0] === 0x01 && data[1] === 0x0d) {
+      } else if (s1 === 0x01 && s2 === 0x05) {
+        response = respMsg(mtype, [0x01, 0x00]); // write/erase status: idle/done
+      } else if (s1 === 0x01 && s2 === 0x0d) {
         response = respMsg(mtype, [0x01, 0x0f]); // post-write confirm
+      } else if (s1 === 0x01 && s2 === 0x06 && data.length >= 5) {
+        // ROM read: 01 06 <addr3> → up to 24 bytes
+        const addr = addressFromBytes(data.slice(2, 5));
+        const end = Math.min(state.rom.length, addr + 24);
+        if (addr < state.rom.length) response = respMsg(mtype, Array.from(state.rom.subarray(addr, end)));
+        else response = respMsg(mtype, [0xff, 0xff]); // out of range
+      } else if (s1 === 0x01 && s2 === 0x0b && data.length >= 6) {
+        // ROM write: 01 0b <addr3> <data...> (same shape as eculib's erase frame)
+        const addr = addressFromBytes(data.slice(2, 5));
+        const romData = data.slice(5);
+        for (let i = 0; i < romData.length && addr + i < state.rom.length; i++) {
+          state.rom[addr + i] = romData[i];
+        }
+        response = respMsg(mtype, [0x00]);
       } else {
         response = respMsg(mtype, [0x00]);
       }

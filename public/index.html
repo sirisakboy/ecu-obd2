@@ -65,6 +65,11 @@
         </label>
         <button id="connect-btn" class="btn primary">Connect</button>
       </div>
+      <p class="hint">
+        Bluetooth ใช้ <b>BLE</b> (Web Bluetooth) ผ่าน HTTPS — Chrome/Edge เท่านั้น
+        · Adapter <b>Classic / SPP</b> ต้องต่อสาย USB
+        · เปิดไฟเครื่องรถก่อน Connect (auto-detect protocol อัตโนมัติ)
+      </p>
     </section>
 
     <!-- ================= BIKE ECU — Honda K-line (from eculib) ================= -->
@@ -122,6 +127,33 @@
       <div id="bike-tables-panel" class="hidden">
         <h3 class="panel-title">Info tables <span class="mono dim">71</span></h3>
         <div id="bike-tables" class="tables-grid"></div>
+      </div>
+
+      <div class="rom-zone">
+        <h3 class="panel-title">ROM read/write <span class="mono dim">7e 01 06 / 0b</span></h3>
+        <div class="controls-row">
+          <label>ROM size
+            <select id="rom-size">
+              <option value="16384">16 KB</option>
+              <option value="65536">64 KB</option>
+              <option value="131072" selected>128 KB</option>
+              <option value="262144">256 KB</option>
+            </select>
+          </label>
+          <button id="rom-read" class="btn small" disabled>Read ROM → .bin</button>
+          <label class="btn small ghost" for="rom-file">Load .bin…</label>
+          <input type="file" id="rom-file" accept=".bin,.rom,.romz,.binz" class="hidden" />
+          <button id="rom-write" class="btn small danger" disabled>Write ROM + verify</button>
+        </div>
+        <div id="rom-progress" class="progress hidden">
+          <div id="rom-progress-bar"></div>
+          <span id="rom-progress-text"></span>
+        </div>
+        <div id="rom-info" class="rom-info hidden mono"></div>
+        <p class="hint">
+          Read = ดึง ROM ออกมาเก็บเป็นไฟล์ · Write = เขียนไฟล์เข้า ECU (auto init-write + readback verify)
+          · 10400 baud: 128 KB ≈ ใช้เวลาหลายนาที <b>อย่าถอดสายระหว่างเขียน</b>
+        </p>
       </div>
 
       <div class="danger-zone">

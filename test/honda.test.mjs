@@ -2,7 +2,9 @@
 // Run: node test/honda.test.mjs
 import assert from 'node:assert/strict';
 
-import { HondaECU, ECUSTATE, HONDA_DTC, checksum8bitHonda, formatMessage } from '../public/js/honda/kline.js';
+import {
+  HondaECU, ECUSTATE, HONDA_DTC, checksum8bitHonda, formatMessage, formatReadAddress, addressFromBytes,
+} from '../public/js/honda/kline.js';
 import { createKlineSimulator } from '../public/js/transport/klineSimulator.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -119,6 +121,45 @@ await ok('erase + eraseWait (7e) completes', async () => {
 
 await ok('postWrite confirms with 0x0f', async () => {
   assert.equal(await ecu.postWrite(), true);
+});
+
+// --- ROM read/write data transfer (not in eculib) ---------------------------
+await ok('formatReadAddress: eculib byte order (low two swapped)', () => {
+  assert.deepEqual(formatReadAddress(0x000300), [0x00, 0x00, 0x03]);
+  assert.deepEqual(formatReadAddress(0x001234), [0x00, 0x34, 0x12]);
+  assert.deepEqual(formatReadAddress(0xabcdef), [0xab, 0xef, 0xcd]);
+  // inverse
+  for (const loc of [0x0, 0x1, 0x300, 0x1234, 0xabcdef, 0x001f00]) {
+    assert.equal(addressFromBytes(formatReadAddress(loc)), loc);
+  }
+});
+
+await ok('readRom returns the simulator’s deterministic ROM image', async () => {
+  const got = await ecu.readRom(0, 8);
+  assert.deepEqual(Array.from(got), Array.from(sim.state.rom.slice(0, 8)));
+});
+
+await ok('writeRom + readRom round-trip (multi-frame, addr > 0)', async () => {
+  const buf = new Uint8Array(100);
+  for (let i = 0; i < buf.length; i++) buf[i] = (i * 31 + 7) & 0xff;
+  await ecu.writeRom(0x100, buf, { onProgress: () => {} });
+  const got = await ecu.readRom(0x100, 100);
+  assert.deepEqual(Array.from(got), Array.from(buf));
+});
+
+await ok('erase sequence actually writes FF FF FF via 7e 01 0b', async () => {
+  await ecu.erase();
+  const got = await ecu.readRom(0, 3);
+  assert.deepEqual(Array.from(got), [0xff, 0xff, 0xff]);
+});
+
+await ok('verifyRom passes after write and fails on mismatch', async () => {
+  const buf = new Uint8Array(24).fill(0x5a);
+  await ecu.writeRom(0x2000, buf);
+  assert.equal(await ecu.verifyRom(0x2000, buf), true);
+  const bad = new Uint8Array(buf);
+  bad[10] ^= 0xff;
+  await assert.rejects(() => ecu.verifyRom(0x2000, bad), /mismatch at 0x200a/i);
 });
 
 await sim.close();

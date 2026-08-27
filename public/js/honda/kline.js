@@ -87,6 +87,22 @@ export const HONDA_DTC = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Encode a 24-bit flash address in the Honda byte order used by eculib's
+ * format_read: [loc>>16, loc&0xff, (loc>>8)&0xff] (low two bytes swapped).
+ */
+export function formatReadAddress(location) {
+  if (!Number.isInteger(location) || location < 0 || location > 0x00ffffff) {
+    throw new Error(`ROM address out of range: ${location}`);
+  }
+  return [(location >> 16) & 0xff, location & 0xff, (location >> 8) & 0xff];
+}
+
+/** Inverse of formatReadAddress. */
+export function addressFromBytes([a0, a1, a2]) {
+  return (a0 << 16) | (a2 << 8) | a1;
+}
+
 export function toHexStr(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' ');
 }
@@ -342,5 +358,79 @@ export class HondaECU {
     await this.sendCommand([0x7e], [0x01, 0x0c], { delay: 500 });
     const info = await this.sendCommand([0x7e], [0x01, 0x0d], { delay: 500 });
     return info ? info.rdata[1] === 0x0f : false;
+  }
+
+  // ============================================================ ROM transfer
+  // eculib has the flash state machine (erase/init/write handshakes) but no
+  // actual data transfer — this layer adds it.
+  //
+  // Write frame follows the ONLY known-good eculib example (do_erase):
+  //   7E 01 0B <addr3> <data...>
+  // Read sub-command 01 06 mirrors that pattern — verify on real hardware.
+
+  /** Read `length` bytes of ROM starting at `address`. */
+  async readRom(address, length, { onProgress = null, readSub = 0x06, chunk = 24 } = {}) {
+    const out = new Uint8Array(length);
+    let off = 0;
+    while (off < length) {
+      const n = Math.min(chunk, length - off);
+      const resp = await this.sendCommand(
+        [0x7e],
+        [0x01, readSub, ...formatReadAddress(address + off)],
+        { retries: 1 },
+      );
+      if (!resp) throw new Error(`ROM read failed at 0x${(address + off).toString(16)}`);
+      if (resp.rdata.length < n) throw new Error(`ROM read short at 0x${(address + off).toString(16)}`);
+      for (let i = 0; i < n; i++) out[off + i] = resp.rdata[i];
+      off += n;
+      if (onProgress) onProgress(off, length);
+    }
+    return out;
+  }
+
+  /**
+   * Write `bytes` to ROM at `address` (3 data bytes per frame by default,
+   * matching eculib's erase frame), then poll until the ECU reports done.
+   */
+  async writeRom(address, bytes, { onProgress = null, writeSub = 0x0b, chunk = 3 } = {}) {
+    const data = Uint8Array.from(bytes);
+    let off = 0;
+    while (off < data.length) {
+      const n = Math.min(chunk, data.length - off);
+      const resp = await this.sendCommand(
+        [0x7e],
+        [0x01, writeSub, ...formatReadAddress(address + off), ...Array.from(data.slice(off, off + n))],
+        { retries: 2, delay: 5 },
+      );
+      if (!resp) throw new Error(`ROM write failed at 0x${(address + off).toString(16)}`);
+      off += n;
+      if (onProgress) onProgress(off, data.length);
+    }
+    await this.writeWait();
+    return true;
+  }
+
+  /** Poll 7E 01 05 until the ECU reports the write buffer idle (rdata[1] == 0). */
+  async writeWait({ maxRounds = 60 } = {}) {
+    for (let round = 0; round < maxRounds; round++) {
+      const info = await this.sendCommand([0x7e], [0x01, 0x05], { retries: 0 });
+      if (info && info.rdata[1] === 0x00) return true;
+      await sleep(300);
+    }
+    throw new Error('Write wait: ECU did not report write complete');
+  }
+
+  /** Read ROM back and compare byte-by-byte; throws on the first mismatch. */
+  async verifyRom(address, bytes, opts = {}) {
+    const ref = Uint8Array.from(bytes);
+    const got = await this.readRom(address, ref.length, opts);
+    for (let i = 0; i < ref.length; i++) {
+      if (got[i] !== ref[i]) {
+        throw new Error(
+          `ROM verify mismatch at 0x${(address + i).toString(16)} (want 0x${ref[i].toString(16).padStart(2, '0')}, got 0x${got[i].toString(16).padStart(2, '0')})`,
+        );
+      }
+    }
+    return true;
   }
 }

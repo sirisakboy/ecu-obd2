@@ -18,7 +18,7 @@ const state = {
   obd: null,
   connected: false,
   busy: false,
-  device: 'sim',
+  device: 'bluetooth',
   protocolName: null,
   unit: 'metric',
   interval: 250,
@@ -58,6 +58,26 @@ function toast(msg, isError = false) {
   t.className = 'toast' + (isError ? ' error' : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+function fmtSize(n) {
+  return n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(1) + ' KB';
+}
+
+// CRC-32 (ISO-HDLC) for ROM checksums
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
 }
 
 // -------------------------------------------------------------------- units
@@ -461,6 +481,7 @@ function bikeLog(msg, dir = 'info', kind = null) {
 
 function setBikeUI(on) {
   for (const id of ['bike-ping', 'bike-state-btn', 'bike-faults', 'bike-tables',
+    'rom-read', 'rom-write',
     'bike-init-recover', 'bike-init-write', 'bike-erase', 'bike-post-write']) {
     document.getElementById(id).disabled = !on;
   }
@@ -600,6 +621,102 @@ const BIKE_FLASH_WARNINGS = {
   post: 'Run post-write finalization (7e 09/0a/0c/0d)?',
 };
 
+// ------------------------------------------------------------------ ROM I/O
+
+let romBytes = null; // loaded .bin image waiting to be written
+
+function setRomProgress(done, total, label) {
+  const p = $('#rom-progress');
+  p.classList.remove('hidden');
+  const pct = total ? Math.round((done / total) * 100) : 100;
+  $('#rom-progress-bar').style.width = pct + '%';
+  $('#rom-progress-text').textContent = `${label} ${pct}%  (${fmtSize(done)} / ${fmtSize(total)})`;
+}
+
+function showRomInfo(text) {
+  const el = $('#rom-info');
+  el.textContent = text;
+  el.classList.remove('hidden');
+}
+
+async function romRead() {
+  if (!bike.ecu) return;
+  const size = Number($('#rom-size').value);
+  try {
+    setRomProgress(0, size, 'reading');
+    bikeLog(`ROM read started: ${fmtSize(size)} @ 0x000000…`, 'warn');
+    const bytes = await bike.ecu.readRom(0, size, {
+      onProgress: (d, t) => setRomProgress(d, t, 'reading'),
+    });
+    const crc = crc32(bytes).toString(16).padStart(8, '0').toUpperCase();
+    showRomInfo(`read ${fmtSize(size)} from ECU — CRC32 ${crc}`);
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ecu-rom-000000.bin';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    bikeLog(`ROM read done — CRC32 ${crc} (file downloaded)`, 'info', 'ok');
+    toast(`ROM downloaded (${fmtSize(size)})`);
+  } catch (e) {
+    bikeLog(`ROM read failed: ${e.message}`, 'info', 'error');
+    toast(`ROM read failed: ${e.message}`, true);
+  } finally {
+    setRomProgress(size, size, 'done');
+    setTimeout(() => $('#rom-progress').classList.add('hidden'), 1500);
+  }
+}
+
+function romLoadFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    romBytes = new Uint8Array(reader.result);
+    const crc = crc32(romBytes).toString(16).padStart(8, '0').toUpperCase();
+    showRomInfo(`loaded ${file.name} — ${fmtSize(romBytes.length)} — CRC32 ${crc} (ready to write)`);
+    bikeLog(`ROM image loaded: ${file.name} (${fmtSize(romBytes.length)}, CRC32 ${crc})`, 'info', 'ok');
+    toast(`ROM image loaded: ${file.name}`);
+  };
+  reader.onerror = () => toast('Could not read file', true);
+  reader.readAsArrayBuffer(file);
+}
+
+async function romWrite() {
+  if (!bike.ecu) return;
+  if (!romBytes) {
+    toast('Load a .bin image first', true);
+    return;
+  }
+  const n = romBytes.length;
+  if (!confirm(
+    `Write ${fmtSize(n)} to the ECU flash?\n\n` +
+    'This OVERWRITES ECU contents. The app will auto init-write, ' +
+    'write chunk by chunk, then read back and verify.\n\n' +
+    'Do NOT turn off ignition or unplug during the transfer. Continue?',
+  )) return;
+  try {
+    bikeLog('ROM: init-write sequence (7d)…', 'warn');
+    await bike.ecu.initWrite();
+    bikeLog(`ROM write started: ${fmtSize(n)} @ 10400 baud (this takes a while)…`, 'warn');
+    await bike.ecu.writeRom(0, romBytes, {
+      onProgress: (d, t) => setRomProgress(d, t, 'writing'),
+    });
+    setRomProgress(0, n, 'verifying');
+    bikeLog('ROM: readback verify…', 'warn');
+    await bike.ecu.verifyRom(0, romBytes);
+    setRomProgress(n, n, 'done ✓');
+    showRomInfo(`written ${fmtSize(n)} + verified OK — run Post-write (7e) to finalize`);
+    bikeLog('ROM write + verify OK', 'info', 'ok');
+    toast('ROM written and verified ✓ — run Post-write to finalize');
+  } catch (e) {
+    bikeLog(`ROM write failed: ${e.message}`, 'info', 'error');
+    toast(`ROM write failed: ${e.message}`, true);
+  } finally {
+    setTimeout(() => $('#rom-progress').classList.add('hidden'), 2500);
+  }
+}
+
 async function bikeFlash(kind) {
   if (!bike.ecu) return;
   if (!confirm(BIKE_FLASH_WARNINGS[kind])) return;
@@ -717,6 +834,15 @@ async function wire() {
   $('#bike-init-write').addEventListener('click', () => bikeFlash('write'));
   $('#bike-erase').addEventListener('click', () => bikeFlash('erase'));
   $('#bike-post-write').addEventListener('click', () => bikeFlash('post'));
+
+  // ROM read/write
+  $('#rom-read').addEventListener('click', romRead);
+  $('#rom-write').addEventListener('click', romWrite);
+  $('#rom-file').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) romLoadFile(f);
+    e.target.value = '';
+  });
 
   $('#bike-sim-ignition').addEventListener('change', (e) => {
     if (bike.sim) bike.sim.setIgnition(e.target.checked);
