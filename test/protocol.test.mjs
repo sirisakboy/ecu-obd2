@@ -75,7 +75,7 @@ await sleep(1600); // cranking delay + settle
 await ok('readPids engine-on (running, idle rpm)', async () => {
   const v = await obd.readPids([0x01, 0x0c]);
   assert.equal(v[0x01].running, true);
-  assert.ok(v[0x0c] > 600 && v[0x0c] < 950, `idle rpm plausible: ${v[0x0c]}`);
+  assert.ok(v[0x0c] > 1200 && v[0x0c] < 1400, `bike idle rpm plausible: ${v[0x0c]}`);
 });
 
 await ok('throttle → rpm rises', async () => {

@@ -1,9 +1,12 @@
 // Main application: connection flow, live-data polling, DTCs, UI.
 import { ELM327, OBDError } from '../protocol/elm327.js';
 import { PIDS, DTC_INFO, READINESS_BITS } from '../protocol/pids.js';
+import { HondaECU, ECUSTATE, ECUSTATE_NAMES, HONDA_DTC, toHexStr } from '../honda/kline.js';
 import { createSimulatorTransport } from '../transport/simulator.js';
 import { createBluetoothTransport } from '../transport/bluetooth.js';
 import { createSerialTransport } from '../transport/serial.js';
+import { createSerialRawTransport } from '../transport/serialRaw.js';
+import { createKlineSimulator } from '../transport/klineSimulator.js';
 import { createGauge, createTile } from './gauges.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -73,9 +76,10 @@ let tiles = {};
 
 function buildGauges() {
   const metric = state.unit === 'metric';
+  // Bike tachometer: redline ~13,500 on a 15,000 scale.
   const rpm = createGauge($('#gauge-rpm'), {
-    label: 'RPM', min: 0, max: 8000, redline: 6500, ticks: 8,
-    labelFormat: (v) => (v / 1000).toString(), format: (v) => v.toFixed(0),
+    label: 'RPM', min: 0, max: 15000, redline: 13500, ticks: 10,
+    labelFormat: (v) => (v / 1500).toString(), format: (v) => v.toFixed(0),
   });
   const speed = createGauge($('#gauge-speed'), {
     label: 'SPEED', unit: disp.speedUnit(), min: 0, max: metric ? 240 : 150, ticks: 8,
@@ -329,7 +333,7 @@ async function connect() {
       const { transport: t, car } = createSimulatorTransport({ log: (m, d, k) => logLine(m, d, k) });
       transport = t;
       state.sim = car;
-      logLine('Simulator created (CAN 413, virtual 4-cyl engine)');
+      logLine('Simulator created (CAN 413, virtual 600cc 4-cyl bike engine)');
     } else if (device === 'bluetooth') {
       transport = await createBluetoothTransport({ log: (m) => logLine(m, 'info') });
       state.sim = null;
@@ -447,6 +451,178 @@ async function disconnect() {
   logLine('Disconnected.', 'info');
 }
 
+// ===================================================== Bike ECU (Honda K-line)
+
+const bike = { ecu: null, transport: null, connected: false, sim: null, busy: false };
+
+function bikeLog(msg, dir = 'info', kind = null) {
+  logLine(`[K-line] ${msg}`, dir, kind);
+}
+
+function setBikeUI(on) {
+  for (const id of ['bike-ping', 'bike-state-btn', 'bike-faults', 'bike-tables',
+    'bike-init-recover', 'bike-init-write', 'bike-erase', 'bike-post-write']) {
+    document.getElementById(id).disabled = !on;
+  }
+  document.getElementById('bike-device').disabled = on;
+  document.getElementById('bike-connect').textContent = on ? 'Disconnect' : 'Connect';
+}
+
+function bikeStateBadge(s) {
+  const b = $('#bike-state');
+  b.textContent = `ECU: ${ECUSTATE_NAMES[s] ?? s}`;
+  b.className = 'badge ' + (s === ECUSTATE.OK ? 'ok' : s === ECUSTATE.OFF ? 'muted' : 'warn');
+  b.classList.remove('hidden');
+}
+
+async function bikeConnect() {
+  if (bike.busy) return;
+  bike.busy = true;
+  try {
+    const device = $('#bike-device').value;
+    let transport;
+    if (device === 'sim') {
+      transport = createKlineSimulator({ log: (m) => bikeLog(m) });
+      bike.sim = transport;
+    } else {
+      transport = await createSerialRawTransport({ log: (m) => bikeLog(m), baudRate: 10400 });
+      bike.sim = null;
+    }
+    await transport.init();
+    transport.onClose(() => {
+      bikeLog('K-line link dropped', 'info', 'error');
+      bikeDisconnect();
+    });
+    bike.ecu = new HondaECU(transport, { log: (m, d) => bikeLog(m, d) });
+    bike.transport = transport;
+    bike.connected = true;
+    setBikeUI(true);
+    $('#bike-sim-panel').classList.toggle('hidden', device !== 'sim');
+    bikeLog('K-line connected');
+    await bikeDetectState();
+  } catch (e) {
+    bikeLog(`connect failed: ${e.message}`, 'info', 'error');
+    toast(`Bike connect failed: ${e.message}`, true);
+    await bikeDisconnect();
+  } finally {
+    bike.busy = false;
+  }
+}
+
+async function bikeDisconnect() {
+  if (bike.transport) {
+    try {
+      await bike.transport.close();
+    } catch {
+      /* noop */
+    }
+  }
+  bike.ecu = null;
+  bike.transport = null;
+  bike.connected = false;
+  bike.sim = null;
+  setBikeUI(false);
+  $('#bike-sim-panel').classList.add('hidden');
+  $('#bike-state').classList.add('hidden');
+  $('#bike-tables-panel').classList.add('hidden');
+  for (const id of ['bike-current', 'bike-past']) {
+    document.getElementById(id).innerHTML = '<li class="dtc-empty">Not read yet</li>';
+  }
+}
+
+async function bikePing() {
+  if (!bike.ecu) return;
+  const ok = await bike.ecu.ping();
+  bikeLog(`ping: ${ok ? 'OK' : 'no response'}`, 'info', ok ? 'ok' : 'error');
+  toast(ok ? 'Ping OK' : 'Ping failed — no response from ECU', !ok);
+}
+
+async function bikeDetectState() {
+  if (!bike.ecu) return;
+  bikeLog('detecting ECU state…', 'info');
+  const s = await bike.ecu.detectEcuState();
+  bikeStateBadge(s);
+  bikeLog(`ECU state: ${ECUSTATE_NAMES[s]}`, 'info', s === ECUSTATE.OK ? 'ok' : 'warn');
+}
+
+function renderBikeFaults(faults) {
+  const render = (el, codes) => {
+    el.innerHTML = '';
+    if (!codes.length) {
+      el.innerHTML = '<li class="dtc-empty">No fault codes</li>';
+      return;
+    }
+    for (const c of codes) {
+      const li = document.createElement('li');
+      li.className = 'dtc-row';
+      li.innerHTML = `<span class="dtc-code">${c}</span><span class="dtc-desc"></span>`;
+      li.querySelector('.dtc-desc').textContent = HONDA_DTC[c] || 'Honda code (no description)';
+      el.appendChild(li);
+    }
+  };
+  render($('#bike-current'), faults.current);
+  render($('#bike-past'), faults.past);
+}
+
+async function bikeReadFaults() {
+  if (!bike.ecu) return;
+  bikeLog('reading faults (74 current / 73 past)…', 'info');
+  const f = await bike.ecu.getFaults();
+  renderBikeFaults(f);
+  bikeLog(`faults: ${f.current.length} current, ${f.past.length} past`, 'info');
+}
+
+async function bikeProbeTables() {
+  if (!bike.ecu) return;
+  bikeLog('probing info tables (71)…', 'info');
+  const tables = await bike.ecu.probeTables();
+  const box = $('#bike-tables');
+  box.innerHTML = '';
+  $('#bike-tables-panel').classList.remove('hidden');
+  const entries = Object.entries(tables);
+  if (!entries.length) {
+    box.innerHTML = '<div class="dtc-empty">No tables found (probe failed)</div>';
+    return;
+  }
+  for (const [t, [, rdata]] of entries) {
+    const d = document.createElement('div');
+    d.className = 'table-item';
+    d.innerHTML = `<span class="t-name">0x${Number(t).toString(16).padStart(2, '0')}</span><span>${toHexStr(rdata)}</span>`;
+    box.appendChild(d);
+  }
+  bikeLog(`tables: ${entries.length} found`, 'info', 'ok');
+}
+
+const BIKE_FLASH_WARNINGS = {
+  recover: 'Init RECOVERY mode (7b sequence)? The ECU will switch to recovery mode.',
+  write: 'Init WRITE mode (7d sequence)? The ECU will switch to write mode.',
+  erase: 'ERASE ECU flash memory (7e sequence + wait)? This DELETES ROM content. Continue only if you know exactly what you are doing.',
+  post: 'Run post-write finalization (7e 09/0a/0c/0d)?',
+};
+
+async function bikeFlash(kind) {
+  if (!bike.ecu) return;
+  if (!confirm(BIKE_FLASH_WARNINGS[kind])) return;
+  try {
+    bikeLog(`flash: ${kind} sequence started`, 'warn');
+    if (kind === 'recover') await bike.ecu.initRecover();
+    else if (kind === 'write') await bike.ecu.initWrite();
+    else if (kind === 'erase') {
+      await bike.ecu.erase();
+      const ok = await bike.ecu.eraseWait();
+      bikeLog(ok ? 'erase: done' : 'erase: wait ended without final ack', 'info', ok ? 'ok' : 'warn');
+    } else if (kind === 'post') {
+      const ok = await bike.ecu.postWrite();
+      bikeLog(`post-write: ${ok ? 'confirmed (0x0f)' : 'NOT confirmed'}`, 'info', ok ? 'ok' : 'warn');
+    }
+    await bikeDetectState();
+    toast('Sequence finished');
+  } catch (e) {
+    bikeLog(`flash: ${e.message}`, 'info', 'error');
+    toast(`Sequence failed: ${e.message}`, true);
+  }
+}
+
 // -------------------------------------------------------------------- wiring
 
 async function wire() {
@@ -529,6 +705,33 @@ async function wire() {
     } catch (e) {
       toast(`Clear failed: ${e.message}`, true);
     }
+  });
+
+  // ---- Bike ECU (Honda K-line)
+  $('#bike-connect').addEventListener('click', () => (bike.connected ? bikeDisconnect() : bikeConnect()));
+  $('#bike-ping').addEventListener('click', bikePing);
+  $('#bike-state-btn').addEventListener('click', bikeDetectState);
+  $('#bike-faults').addEventListener('click', bikeReadFaults);
+  $('#bike-tables').addEventListener('click', bikeProbeTables);
+  $('#bike-init-recover').addEventListener('click', () => bikeFlash('recover'));
+  $('#bike-init-write').addEventListener('click', () => bikeFlash('write'));
+  $('#bike-erase').addEventListener('click', () => bikeFlash('erase'));
+  $('#bike-post-write').addEventListener('click', () => bikeFlash('post'));
+
+  $('#bike-sim-ignition').addEventListener('change', (e) => {
+    if (bike.sim) bike.sim.setIgnition(e.target.checked);
+  });
+  $('#bike-sim-inject').addEventListener('click', async () => {
+    if (!bike.sim) return;
+    const code = $('#bike-sim-fault').value;
+    bike.sim.injectFault(code);
+    bikeLog(`sim: injected ${code} — re-reading faults…`, 'info');
+    await bikeReadFaults();
+  });
+  $('#bike-sim-clear').addEventListener('click', async () => {
+    if (!bike.sim) return;
+    bike.sim.clearFaults();
+    await bikeReadFaults();
   });
 }
 

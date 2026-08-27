@@ -1,73 +1,80 @@
-# ECU OBD2 🔧
+# ECU OBD2 — Motorcycle ECU Tool 🏍️
 
-เครื่องมือตรวจวินิจฉัยรถแบบ Web อ่านข้อมูลจาก ECU ผ่านโปรโตคอล **OBD-II** (SAE J1979) ด้วยโมดูล **ELM327** — มีทั้งโหมด **Simulator** (ECU รถจำลองในเบราว์เซอร์ ไม่ต้องมีอุปกรณ์จริง) และการต่ออุปกรณ์จริงผ่าน **Bluetooth (BLE)** หรือ **USB Serial**
+เครื่องมือสำหรับ **ECU มอเตอร์ไซค์** 2 โหมด:
 
-## ฟีเจอร์
+1. **Bike ECU — Honda K-line** (port ของ [eculib](https://github.com/sirisakboy/eculib)) — ต่อ FTDI/K-line dongle ตรงเข้า ECU ผ่าน Web Serial @ 10400 baud
+2. **OBD-II** (ELM327 ผ่าน Bluetooth/USB) — สำหรับรถที่มี OBD-II port
 
-- **Live data** — RPM, ความเร็ว, อุณหภูมิน้ำหล่อเย็น, น้ำมัน, accelerator, MAF, แรงดัน manifold, แรงดันระบบ, O2 sensor, fuel trim แสดงบนเข็มวัด SVG + ค่าตัวเลข
-- **DTC** — อ่านรหัสความผิดปกติ (mode 03), ลบรหัส (mode 04), ดู **freeze frame** (mode 05), แสดงชื่อ DTC ที่พบบ่อย + readiness monitors (mode 0C)
-- **VIN** — อ่านผ่าน mode 09 (มี fallback เป็น raw `ATD0949`)
-- **โปรโตคอล** — auto-detect (`ATDP`) หรือเลือกเอง: CAN 413 / CAN 250 / ISO 9141 (KWP) / J1850 VPW / J1850 PWM
-- **Protocol log** — ดูเฟรมส่ง/รับแบบ hex รายบรรทัด
-- **Simulator** — รถจำลอง (เครื่องยนต์ 4 สูบ) เปลี่ยนเกียร์/รอบตามคันเร่ง, จุดเทียนได้, **inject DTC เพื่อทดสอบ** ได้ครบวงจรผ่านโปรโตคอลจริง
-- ยูนิต metric / imperial (km/h–mph, °C–°F), ระยะเวลา poll ปรับได้ 150–1000 ms
-- **ไม่มี dependency ใด ๆ** — vanilla JS (ES modules) + server มาตรฐาน Node
+มี **Simulator** ทั้งสองโหมด — ทดสอบในเบราว์เซอร์ได้โดยไม่ต้องมีอุปกรณ์จริง
 
 ## รันโปรเจ็ค
 
 ```bash
-npm start          # → http://localhost:3000  (เปลี่ยนพорт: PORT=8080 npm start)
-npm test           # ทดสอบโปรโตคอล stack (Node ≥ 18)
+npm start          # → http://localhost:3000  (เปลี่ยนพอร์: PORT=8080 npm start)
+npm test           # 34 automated tests (OBD-II 20 + Honda K-line 14)
 ```
 
-เปิดหน้าเว็บ → เลือก **Device = Simulator** → กด **Connect** → เปิดสวิตช์ *Engine ignition* แล้วลากราง *Throttle* เพื่อดูค่าวิ่งจริง กด *Inject DTC* เพื่อทดสอบระบบรหัสความผิดปกติ
+## โหมด Bike ECU (Honda K-line)
 
-## ต่ออุปกรณ์จริง (ELM327)
+JS port ของโปรโตคอล Honda K-line จาก `eculib/honda.py` — message format `mtype + length + data + 8-bit checksum` (two’s complement), response validation ตามกฎ eculib (mtype 1 byte → resp = `mtype & 0x0F`, 2 bytes → เท่ากัน, 3 bytes → `mtype[:2] | 0x10`)
 
-| Device | หมายเหตุ |
-|---|---|
-| **Bluetooth (BLE)** | ใช้ Chrome/Edge ผ่าน HTTPS — เลือก adapter ใน list ที่เด้งขึ้นมา |
-| **USB Serial** | เลือก port + baud rate (ELM327 ส่วนใหญ่ค่าเริ่มต้น 9600) |
+| ฟังก์ชัน | คำสั่ง | หมายเหตุ |
+|---|---|---|
+| Ping | `FE 72` | ทดสอบว่า ECU ตอบ |
+| Diag | `72 00 F0` | ตรวจสถานะ diagnostic |
+| Detect state | `72 71 00` + fallback 7d/7b/7e/82 | OK / READ / WRITE / RECOVER… (ตาม state machine ของ eculib) |
+| Faults current | `72 74 xx` | รหัสรูปแบบ `19-01` พร้อมคำอธิบายจาก DTC dictionary ของ eculib |
+| Faults past | `72 73 xx` | รหัสที่เคยเกิดขึ้น |
+| Probe tables | `72 71 xx` | ตารางข้อมูล 12 ตาราง (0x10…0xD1) |
+| Init recovery | `7b …` | sequences ตาม eculib |
+| Init write | `7d …` | sequences ตาม eculib |
+| Erase + wait | `7e …` | ⚠ **ลบ ROM** — ใช้กับผู้เชี่ยวชาญเท่านั้น |
+| Post-write | `7e 09/0a/0c/0d` | finalize หลังเขียน ROM |
 
-1. ต่อ adapter กับ OBD-II port ของรถ (ใต้พวงมาลัย) และเปิดกุญแจ (ignition ON)
-2. ในเว็บเลือก device ที่ต้องการ + protocol (เริ่มต้นให้ **Auto detect**) → **Connect**
-3. อ่าน live data / DTC ได้เลย
+**ต่ออุปกรณ์จริง:** เลือก *FTDI / K-line dongle — Serial 10400* → Connect → เลือก port ในเบราว์เซอร์ (ต้องใช้ Chrome/Edge)
 
-> Browser ต้องเป็น secure context (https หรือ localhost) สำหรับ Web Bluetooth / Web Serial — พรีวิวใน Arena ใช้ https อยู่แล้ว
+> หมายเหตุ: eculib ต้นฉบับใช้ FTDI bit-mode ตรวจสถานะสาย K-line (`kline()`) และ init pulse — Web Serial ทำไม่ได้ จึงใช้การ timeout แทน (ECU off → ตอบ `OFF`) ส่วน init pulse เป็น no-op
+
+## โหมด OBD-II
+
+เหมือนเดิม — live data (RPM gauge สำหรับไบค์: redline ~13,500), DTC (mode 03/04/05/0C), VIN, protocol log; ELM327 ผ่าน BLE หรือ USB Serial, โปรโตคอล auto/CAN413/CAN250/ISO9141/VPW/PWM
 
 ## โครงสร้าง
 
 ```
-server.mjs                  zero-dep static server (Node http)
+server.mjs                     zero-dep static server
 public/
-  index.html                หน้า dashboard
-  css/styles.css            dark dashboard theme
+  index.html                   dashboard (OBD + Bike K-line)
+  css/styles.css
   js/
+    honda/
+      kline.js                 ★ Honda K-line protocol (port จาก eculib) + DTC dict
     protocol/
-      pids.js               ตาราง PID (mode 01), DTC dictionary, NRC, readiness
-      elm327.js             ELM327 line protocol + OBD framing (CAN 7DF1 / ISO 7E81),
-                            NRC handling, multi-frame, VIN, freeze frame
+      elm327.js                ELM327 line protocol + OBD framing
+      pids.js                  PID table, SAE DTC dict, NRC, readiness
     transport/
-      simulator.js          รถจำลอง + ELM327 จำลอง (ATZ/ATL/ATS/ATSP/ATDP/ATD + mode 01/03/04/05/09/0C)
-      bluetooth.js          Web Bluetooth transport
-      serial.js             Web Serial transport
+      klineSimulator.js        ★ Honda bike ECU จำลอง (raw K-line)
+      simulator.js             OBD-II car/bike simulator (600cc 4-cyl)
+      serialRaw.js             ★ Web Serial raw bytes @ 10400 (FTDI K-line)
+      bluetooth.js             Web Bluetooth (ELM327 BLE)
+      serial.js                Web Serial line-based (ELM327 USB)
     ui/
-      gauges.js             SVG gauges + tiles
-      app.js                app: connect flow, polling, DTC UI, log
-test/protocol.test.mjs      automated protocol tests (node:test-free, assert)
+      gauges.js                SVG gauges + tiles
+      app.js                   app wiring (OBD + Bike)
+test/
+  protocol.test.mjs            OBD-II stack tests (20)
+  honda.test.mjs               Honda K-line tests (14)
 ```
 
-## รายละเอียดโปรโตคอล (จุดที่แก้บั๊คบ่อย)
+## จุดที่ต่างจาก eculib (Python) — port แบบ defensive
 
-- **Framing** — CAN: `7DF1` + 8 data bytes (เติม 0) / ISO 9141 & J1850: `7E81` + 6 data bytes; parser รับ response ทั้ง `7D81`/`7E81` headers และ raw
-- **Local echo (ATL1)** — response ของ ELM327 จะ echo คำสั่งก่อน — layer ต้อง skip บรรทัดที่เท่ากับคำสั่งที่ส่ง
-- **Multi-frame** — mode 03 (DTC), 05 (freeze), 09 (VIN) ตอบหลายเฟรมจนกว่าจะ `READY` — ตัด padding `00` แล้วค่อย decode
-- **NRC** — `7F <pid> <nrc>` → แปลผลตาม ISO 14229 (0x31 = service not supported ฯลฯ)
-- **DTC encoding** — 16-bit: `0x2000 + ค่า 4 ตัวเลข` (เช่น P0301 = `0x212D`), type nibble P/C/B/U = 2/3/4/5
-- **Size per frame** — ISO 9141 รับ payload ได้ 6 bytes → batch PID ≤ 3 data bytes/frame; CAN ≤ 4 bytes/frame (chunk อัตโนมัติตามโปรโตคอล)
+- `get_faults()` ต้นฉบับ crash ถ้า `send_command` คืน None → เพิ่ม guard
+- `do_erase_wait()` ต้นฉบับ loop รันไม่รู้จบถ้า ECU ติด → เพิ่ม max-try guard
+- K-line state/echo ตอบรับเป็น **atomic burst** (echo → response) เหมือน adapter จริง
+- ความแตกต่างเรื่อง K-line line-state/init pulse ดูด้านบน
 
 ## ข้อจำกัด
 
-- Web Bluetooth/Serial รองรับเฉพาะ Chromium (Chrome/Edge)
-- Simulator เป็นค่าประมาณเพื่อ demo/ทดสอบ ไม่ใช่ค่าจริงจากรถ
-- อ่าน DTC/ข้อมูลได้เท่านั้น — ไม่สนับสนุน write/flash ECU
+- Web Bluetooth/Serial รองรับเฉพาะ Chromium
+- Flash/recovery tools มีให้ตาม eculib แต่การถ่าย ROM (data transfer) ยังไม่อยู่ใน repo นี้
+- Simulator เป็นค่าประมาณเพื่อ demo/ทดสอบ

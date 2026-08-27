@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/protocol.test.mjs"
+    "test": "node test/protocol.test.mjs && node test/honda.test.mjs"
   },
   "engines": {
     "node": ">=18"

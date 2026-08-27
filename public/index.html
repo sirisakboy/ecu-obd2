@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ECU OBD2 — Live Data & Diagnostics</title>
+  <title>ECU OBD2 — Motorcycle ECU Tool</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">⬡ ECU <span>OBD2</span></div>
+    <div class="brand">⬡ ECU <span>OBD2</span> <small class="brand-sub">🏍️ BIKE ECU</small></div>
     <div class="topbar-status">
       <span id="conn-dot" class="dot off"></span>
       <span id="conn-text" class="conn-text">Disconnected</span>
@@ -64,6 +64,74 @@
           </select>
         </label>
         <button id="connect-btn" class="btn primary">Connect</button>
+      </div>
+    </section>
+
+    <!-- ================= BIKE ECU — Honda K-line (from eculib) ================= -->
+    <section class="card" id="bike-card">
+      <div class="card-head">
+        <h2>🏍️ Bike ECU — Honda K-line (eculib)</h2>
+        <div class="card-actions">
+          <span id="bike-state" class="badge hidden"></span>
+          <button id="bike-connect" class="btn primary small">Connect</button>
+        </div>
+      </div>
+      <div class="controls-row">
+        <label>Device
+          <select id="bike-device">
+            <option value="sim">Simulator (demo, no hardware)</option>
+            <option value="serial">FTDI / K-line dongle — Serial 10400</option>
+          </select>
+        </label>
+        <button id="bike-ping" class="btn small" disabled>Ping (FE 72)</button>
+        <button id="bike-state-btn" class="btn small" disabled>Detect state</button>
+        <button id="bike-faults" class="btn small" disabled>Read faults (73/74)</button>
+        <button id="bike-tables" class="btn small" disabled>Probe tables (71)</button>
+      </div>
+
+      <div class="controls-row hidden" id="bike-sim-panel">
+        <label class="switch">
+          <input type="checkbox" id="bike-sim-ignition" checked />
+          <span>Ignition</span>
+        </label>
+        <label>Inject fault
+          <select id="bike-sim-fault">
+            <option value="19-01">19-01 — CKP sensor no signal</option>
+            <option value="18-01">18-01 — CMP sensor no signal</option>
+            <option value="21-01">21-01 — O2 sensor malfunction</option>
+            <option value="01-01">01-01 — MAP circuit low voltage</option>
+            <option value="12-01">12-01 — No.1 primary injector</option>
+            <option value="54-01">54-01 — Bank angle sensor low</option>
+          </select>
+        </label>
+        <button id="bike-sim-inject" class="btn small">Inject (current)</button>
+        <button id="bike-sim-clear" class="btn small ghost">Clear all faults</button>
+      </div>
+
+      <div class="bike-panels">
+        <div>
+          <h3 class="panel-title">Current faults <span class="mono dim">74</span></h3>
+          <ul id="bike-current" class="dtc-list"><li class="dtc-empty">Not read yet</li></ul>
+        </div>
+        <div>
+          <h3 class="panel-title">Past faults <span class="mono dim">73</span></h3>
+          <ul id="bike-past" class="dtc-list"><li class="dtc-empty">Not read yet</li></ul>
+        </div>
+      </div>
+
+      <div id="bike-tables-panel" class="hidden">
+        <h3 class="panel-title">Info tables <span class="mono dim">71</span></h3>
+        <div id="bike-tables" class="tables-grid"></div>
+      </div>
+
+      <div class="danger-zone">
+        <h3 class="danger-title">⚠ Flash / recovery — can BRICK the ECU</h3>
+        <div class="controls-row">
+          <button id="bike-init-recover" class="btn small danger" disabled>Init recovery (7b)</button>
+          <button id="bike-init-write" class="btn small danger" disabled>Init write (7d)</button>
+          <button id="bike-erase" class="btn small danger" disabled>Erase + wait (7e)</button>
+          <button id="bike-post-write" class="btn small danger" disabled>Post-write (7e)</button>
+        </div>
       </div>
     </section>
 
@@ -139,8 +207,9 @@
   </main>
 
   <footer class="footer">
-    ECU OBD2 — web OBD-II tool (ELM327 line protocol, SAE J1979). Simulator mode needs no hardware;
-    BLE/Serial require a real ELM327 adapter. For diagnosis reference only.
+    ECU OBD2 — Motorcycle ECU tool. OBD-II mode: ELM327 line protocol (SAE J1979) via BLE/USB Serial.
+    Bike mode: Honda K-line (JS port of sirisakboy/eculib) via FTDI @ 10400 baud.
+    Simulator modes need no hardware. Flash/recovery tools for advanced users — reference use only.
   </footer>
 
   <div id="toast" class="toast hidden"></div>

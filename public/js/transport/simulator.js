@@ -103,23 +103,24 @@ class SimulatedCar {
     }
 
     if (this.running) {
-      const targetRpm = 720 + Math.pow(this.throttleSet, 1.2) * 5300;
-      this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 1.8) + (Math.random() - 0.5) * 8;
-      this.rpm = clamp(this.rpm, 650, 7200);
+      // Virtual 600cc 4-cyl motorcycle engine: idle ~1300, redline ~14,500.
+      const targetRpm = 1300 + Math.pow(this.throttleSet, 1.2) * 12700;
+      this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 1.8) + (Math.random() - 0.5) * 12;
+      this.rpm = clamp(this.rpm, 1250, 14800);
 
-      const targetSpeed = Math.max(0, this.rpm - 700) * 0.62;
+      const targetSpeed = Math.max(0, this.rpm - 1300) * 0.19;
       this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 0.9);
       if (this.speed < 0.4 && this.throttleSet < 0.05) this.speed = 0;
 
-      const targetCoolant = 88 + (this.rpm / 7000) * 6;
+      const targetCoolant = 88 + (this.rpm / 14800) * 8;
       this.coolant += (targetCoolant - this.coolant) * Math.min(1, dt / 120);
 
-      this.fuel = Math.max(3, this.fuel - dt * (0.002 + (this.rpm / 7000) * 0.02));
+      this.fuel = Math.max(3, this.fuel - dt * (0.002 + (this.rpm / 14800) * 0.02));
 
       this.o2Phase += dt * (0.8 + this.throttleSet * 2.5);
       this.o2 = this.coolant > 70 ? 0.5 + 0.4 * Math.sign(Math.sin(this.o2Phase * Math.PI)) : 0.45;
 
-      this.maf = Math.max(0, 2.5 + this.throttleSet * 34 + (this.rpm / 1000) * 1.1 + (Math.random() - 0.5) * 0.4);
+      this.maf = Math.max(0, 2.5 + this.throttleSet * 34 + (this.rpm / 14800) * 30 + (Math.random() - 0.5) * 0.4);
       this.trimST = Math.sin(this.time * 0.2) * 1.2 + this.throttleSet * 2;
       this.trimLT = Math.sin(this.time * 0.01) * 0.8;
       this.voltage = 14.35 + Math.sin(this.time * 0.3) * 0.08;
