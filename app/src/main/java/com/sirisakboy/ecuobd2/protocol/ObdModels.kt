@@ -171,29 +171,53 @@ object ObdConstants {
         val clean = code.trim().uppercase()
         if (clean.length < 5) return byteArrayOf(0, 0)
         val type = clean[0]
-        val num = clean.substring(1).toIntOrNull() ?: 0
-        val typeNibble = when (type) {
-            'P' -> 0x2
-            'C' -> 0x3
-            'B' -> 0x4
-            'U' -> 0x5
-            else -> 0x2
+        val prefix = when (type) {
+            'P' -> 0x0
+            'C' -> 0x1
+            'B' -> 0x2
+            'U' -> 0x3
+            else -> 0x0
         }
-        val value = (typeNibble shl 12) or (num and 0x0FFF)
-        return byteArrayOf(((value ushr 8) and 0xFF).toByte(), (value and 0xFF).toByte())
+        val digit1 = clean[1].digitToIntOrNull(16) ?: 0
+        val digit2 = clean[2].digitToIntOrNull(16) ?: 0
+        val digit3 = clean[3].digitToIntOrNull(16) ?: 0
+        val digit4 = clean[4].digitToIntOrNull(16) ?: 0
+
+        val hi = (prefix shl 6) or (digit1 shl 4) or digit2
+        val lo = (digit3 shl 4) or digit4
+        return byteArrayOf(hi.toByte(), lo.toByte())
     }
 
     fun hexToDtcCode(hi: Int, lo: Int): String? {
-        val value = ((hi and 0xFF) shl 8) or (lo and 0xFF)
-        val typeNibble = (value ushr 12) and 0x0F
-        val type = when (typeNibble) {
-            0x2 -> "P"
-            0x3 -> "C"
-            0x4 -> "B"
-            0x5 -> "U"
-            else -> return null
+        val typeBits = (hi ushr 6) and 0x03
+        val type = when (typeBits) {
+            0x0 -> "P"
+            0x1 -> "C"
+            0x2 -> "B"
+            0x3 -> "U"
+            else -> "P"
         }
-        val number = value and 0x0FFF
-        return "$type${number.toString().padStart(4, '0')}"
+        val digit1 = (hi ushr 4) and 0x03
+        val digit2 = hi and 0x0F
+        val digit3 = (lo ushr 4) and 0x0F
+        val digit4 = lo and 0x0F
+        return "%s%d%X%X%X".format(type, digit1, digit2, digit3, digit4)
+    }
+
+    fun decodeDTCs(data: ByteArray): List<String> {
+        val codes = mutableListOf<String>()
+        var i = 0
+        while (i + 1 < data.size) {
+            val hi = data[i].toInt() and 0xFF
+            val lo = data[i + 1].toInt() and 0xFF
+            if (hi != 0 || lo != 0) {
+                val code = hexToDtcCode(hi, lo)
+                if (code != null) {
+                    codes.add(code)
+                }
+            }
+            i += 2
+        }
+        return codes
     }
 }

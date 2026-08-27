@@ -82,6 +82,19 @@ object HondaConstants {
         return (((sum xor 0xFF) + 1) and 0xFF).toByte()
     }
 
+    fun formatMessage(mtype: Byte, data: ByteArray): ByteArray {
+        val dl = data.size
+        val msgsize = 0x02 + 1 + dl
+        val msg = ByteArray(msgsize)
+        msg[0] = mtype
+        msg[1] = msgsize.toByte()
+        if (dl > 0) {
+            System.arraycopy(data, 0, msg, 2, dl)
+        }
+        msg[msgsize - 1] = checksum8bitHonda(msg.copyOfRange(0, msgsize - 1))
+        return msg
+    }
+
     fun formatReadAddress(location: Int): ByteArray {
         val b0 = ((location ushr 16) and 0xFF).toByte()
         val b1 = (location and 0xFF).toByte()
