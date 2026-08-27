@@ -27,39 +27,35 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKM" ] || SDKM="$ANDROID_HOME/tools/bin/sdkmanager"
-          yes | "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          yes | "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Bundle web assets into APK
-        run: |
-          mkdir -p android/app/src/main/assets/public
-          cp -r public/. android/app/src/main/assets/public/
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
 
       - name: Build APK (debug-signed, installable)
-        uses: gradle/gradle-build-action@v3
-        with:
-          working-directory: android
-          gradle-version: '8.7'
-          arguments: assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ecu-obd2-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish APK to GitHub Release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/debug/app-debug.apk
           body: |
-            Auto-built ECU OBD2 APK (WebView wrapper + bundled web app).
+            Auto-built ECU OBD2 Native Android App (Kotlin + Jetpack Compose).
 
-            - Debug-signed & directly installable
-            - Simulator mode works inside the APK (no hardware needed)
-            - Live OBD2 Bluetooth / K-line: use Chrome on Android (WebView
-              cannot access Web Bluetooth / Web Serial)
+            - Debug-signed & directly installable APK
+            - Complete OBD-II diagnostic dashboard & real-time telemetry
+            - Honda K-Line bike ECU flashing & DTC inspection
+            - Built-in virtual motorcycle engine simulator
           draft: false
           prerelease: true
         env:

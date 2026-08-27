@@ -1,4 +1,0 @@
-// Top-level build file — ECU OBD2 APK (WebView wrapper around the web app).
-plugins {
-    id 'com.android.application' version '8.5.2' apply false
-}
