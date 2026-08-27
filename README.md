@@ -57,19 +57,22 @@ JS port ของโปรโตคอล Honda K-line จาก `eculib/honda.p
 ## APK + GitHub CI 📦
 
 ```
-.github/workflows/build-apk.yml   auto-build APK ทุกครั้งที่ push/PR เข้า main
-android/                           Android WebView wrapper (AGP 8.5, minSdk 26)
+ci/build-apk.yml               workflow (staged — see note below)
+android/                       Android WebView wrapper (AGP 8.5, minSdk 26)
 ```
 
 - CI: JDK 17 + Android SDK + Gradle 8.7 → `assembleDebug` (debug-signed ติดตั้งได้เลย) → upload artifact + **publish GitHub Release** (prerelease `apk-<run>`)
 - APK = WebView โหลด web app ที่ bundle ใน assets — **Simulator mode ใช้ได้เต็มรูปแบบใน APK**
 - ข้อจำกัด: Android WebView ไม่เปิด Web Bluetooth/Web Serial → โหมด OBD2 Bluetooth / K-line จริงต้องใช้ **Chrome บน Android** (เปิดหน้าเว็บที่ deploy ไว้)
 
+> **⚠ เปิดใช้ CI:** ไฟล์ workflow ถูก staged ไว้ที่ `ci/build-apk.yml` เพราะ GitHub App ที่ใช้ push ไม่มีสิทธิ์แก้ `.github/workflows/`
+> → ให้ owner ของ repo **copy ไฟล์นี้ไปไว้ที่ `.github/workflows/build-apk.yml`** (สร้างไฟล์ใหม่ใน GitHub Web UI ได้เลย) หรือ grant สิทธิ์ `workflows` ให้ app แล้ว push commit เลื่อนไฟล์เข้าที่ CI จะ auto-build ทุก push/PR เข้า `main`
+
 ## โครงสร้าง
 
 ```
 server.mjs                     zero-dep static server
-.github/workflows/build-apk.yml  CI auto-build APK
+ci/build-apk.yml               GitHub Actions workflow (staged — ดู section APK)
 android/                       WebView APK wrapper
 public/
   index.html                   dashboard (OBD + Bike K-line + ROM)
