@@ -6,14 +6,23 @@
 2. **Bike ECU — Honda K-line** (port ของ [eculib](https://github.com/sirisakboy/eculib) + ROM read/write ที่ eculib ยังไม่มี) — ต่อ FTDI/K-line dongle ตรงเข้า ECU ผ่าน Web Serial @ 10400 baud
 
 มี **Simulator** ทั้งสองโหมด — ทดสอบในเบราว์เซอร์ได้โดยไม่ต้องมีอุปกรณ์จริง
-และ **APK** (GitHub Actions auto-build) สำหรับติดตั้งบน Android
+และมีแอป Android **native (Kotlin + Compose)** ในโฟลเดอร์ `app/` ที่ **GitHub Actions auto-build APK ให้ทุก push เข้า `main`**
+
+[![CI](https://github.com/sirisakboy/ecu-obd2/actions/workflows/ci.yml/badge.svg)](https://github.com/sirisakboy/ecu-obd2/actions/workflows/ci.yml)
+[![Build APK](https://github.com/sirisakboy/ecu-obd2/actions/workflows/build-apk.yml/badge.svg)](https://github.com/sirisakboy/ecu-obd2/actions/workflows/build-apk.yml)
+[![Latest APK](https://img.shields.io/github/v/release/sirisakboy/ecu-obd2?include_prereleases&label=APK)](https://github.com/sirisakboy/ecu-obd2/releases)
 
 ## รันโปรเจ็ค
 
 ```bash
-npm start          # → http://localhost:3000  (เปลี่ยนพอร์: PORT=8080 npm start)
-npm test           # 39 automated tests (OBD-II 20 + Honda K-line 19)
+npm start          # web → http://localhost:3000  (เปลี่ยนพอร์: PORT=8080 npm start)
+npm test           # static checks (zero-dep) + 39 automated tests (OBD-II 20 + Honda K-line 19)
+npm run check      # เฉพาะ static checks: syntax, import graph, asset refs, AGP/Gradle/SDK matrix
+npm run build:android   # APK (ต้อง_Android SDK + Gradle_บนเครื่อง — CI ทำให้อัตโนมัติอยู่แล้ว)
+npm run test:android    # Kotlin unit tests (app/src/test)
 ```
+
+ฝั่ง web เป็น zero-dependency — ไม่ต้อง `npm install`
 
 ## ใช้กับ OBD2 Bluetooth 📶
 
@@ -54,26 +63,54 @@ JS port ของโปรโตคอล Honda K-line จาก `eculib/honda.p
 
 เหมือนเดิม — live data (RPM gauge สำหรับไบค์: redline ~13,500), DTC (mode 03/04/05/0C), VIN, protocol log; ELM327 ผ่าน BLE หรือ USB Serial, โปรโตคอล auto/CAN413/CAN250/ISO9141/VPW/PWM
 
-## APK + GitHub CI 📦
+## CI/CD (GitHub Actions) 📦
 
 ```
-ci/build-apk.yml               workflow (staged — see note below)
-android/                       Android WebView wrapper (AGP 8.5, minSdk 26)
+ci/workflows/ci.yml                web: static checks + npm test (Node 20/22, 18 advisory) + HTTP smoke test + actionlint
+ci/workflows/build-apk.yml         android: Kotlin unit tests → assembleDebug → artifact → GitHub Release (prerelease)
+app/                               native Android app (Kotlin + Compose, AGP 8.8, minSdk 26, compileSdk 35)
 ```
 
-- CI: JDK 17 + Android SDK + Gradle 8.7 → `assembleDebug` (debug-signed ติดตั้งได้เลย) → upload artifact + **publish GitHub Release** (prerelease `apk-<run>`)
-- APK = WebView โหลด web app ที่ bundle ใน assets — **Simulator mode ใช้ได้เต็มรูปแบบใน APK**
-- ข้อจำกัด: Android WebView ไม่เปิด Web Bluetooth/Web Serial → โหมด OBD2 Bluetooth / K-line จริงต้องใช้ **Chrome บน Android** (เปิดหน้าเว็บที่ deploy ไว้)
+| Pipeline | รันเมื่อไหร่ | ผลลัพธ์ |
+|---|---|---|
+| **CI** | ทุก push / PR เข้า `main` (+ `workflow_dispatch`) | เขียว/แดง — ไม่มี artifact |
+| **Build APK** | ทุก push / PR เข้า `main` ที่แก้ฝั่ง Android (ข้าม `.md`, `public/**`, `test/**`, `server.mjs`, `scripts/**`) | `app-debug.apk` เป็น artifact ของ run + **Release** `apk-<run number>` (prerelease) เฉพาะ push เข้า `main` |
 
-> **⚠ เปิดใช้ CI:** ไฟล์ workflow ถูก staged ไว้ที่ `ci/build-apk.yml` เพราะ GitHub App ที่ใช้ push ไม่มีสิทธิ์แก้ `.github/workflows/`
-> → ให้ owner ของ repo **copy ไฟล์นี้ไปไว้ที่ `.github/workflows/build-apk.yml`** (สร้างไฟล์ใหม่ใน GitHub Web UI ได้เลย) หรือ grant สิทธิ์ `workflows` ให้ app แล้ว push commit เลื่อนไฟล์เข้าที่ CI จะ auto-build ทุก push/PR เข้า `main`
+- เครื่องมือที่ lock กันไว้ใน `build-apk.yml`: **JDK 17 · Gradle 8.10.2 · AGP 8.8.0 · SDK/build-tools 35** (`npm run check` จะฟ้องถ้าแก้ `compileSdk` หรือ `agp` แล้วลืมอัปเดต workflow)
+- `gradle testDebugUnitTest assembleDebug` รันในคำสั่งเดียว → unit tests พัง = ไม่ได้ APK (ไม่ต้องรอ 5 นาทีแล้วรู้ว่า fail)
+- `workflow_dispatch` กดรันเองได้จาก tab Actions (อยากได้ APK รีบ ๆ โดยไม่ push)
+- เอา APK มาใช้: **Actions → Build APK → run ล่าสุด → Artifacts → `ecu-obd2-apk`** หรือจากหน้า [Releases](https://github.com/sirisakboy/ecu-obd2/releases) (prerelease, debug-signed → `adb install -r app-debug.apk`)
+- run summary ของ job จะโชว์ SHA-256 + ขนาดไฟล์ ไว้ตรวจว่า APK ที่โหลดมาไม่ถูกเปลี่ยน
+
+### เปิดใช้ / อัปเดต workflow (ทำครั้งเดียว)
+
+GitHub ปฏิเสธทุก push และ Contents API ที่สร้างหรือแก้ไฟล์ใต้ `.github/workflows/` เมื่อ actor เป็น GitHub App ที่ไม่มีสิทธิ์ `workflows` — repo นี้จึงเก็บ **source ของ workflow ไว้ที่ `ci/workflows/`** แล้วคัดลอกเข้าที่ด้วยสคริปต์:
+
+```bash
+npm run ci:install   # copy ci/workflows/*.yml → .github/workflows/  (owner รัน แล้ว commit/push)
+npm run ci:check     # ตรวจ drift: ไฟล์ใน .github/workflows ยังตรงกับ source ไหม (ไม่ตรง → exit 1)
+```
+
+หรือไม่ต้องแตะ terminal: เจ้าของ repo ไปที่ **Settings → Third-party Access → [App ที่ใช้ push] → Edit → Repository permissions → Workflows: Read and write** แล้วให้ agent push ให้เอง
+
+### Troubleshooting
+
+- Stage `Publish rolling prerelease`ได้ **403** → Settings → Actions → General → **Workflow permissions** ต้องเป็น *Read and write permissions* (job build ไม่ต้องใช้, job release ใช้ `contents: write`)
+- Gradle ฟ้องเรื่อง AGP/compileSdk/SDK component → ดูตารางเวอร์ชันด้านบน แล้วแก้ `gradle/libs.versions.toml` + `env:` ใน workflow ให้สอดคล้องกัน (อย่าแก้ข้างเดียว)
+- repo ยัง **ไม่มี Gradle wrapper** (`gradlew`) → CI ดึง Gradle ผ่าน `gradle/actions/setup-gradle`; ถ้าจะ build บนเครื่องตัวเองง่ายสุดคือรัน `gradle wrapper --gradle-version 8.10.2` ครั้งเดียวแล้ว commit `gradlew` + `gradle/wrapper/` มาด้วย (CI จะเปลี่ยนไปใช้ `./gradlew` ได้เลย)
+- อย่า commit `.gradle/` หรือ `build/` (build cache + `.lock` files) — `.gitignore` ใน repo กันไว้แล้ว ถ้าติดมาจาก commit ก่อนหน้า: `git rm -r --cached .gradle && git commit`
 
 ## โครงสร้าง
 
 ```
 server.mjs                     zero-dep static server
-ci/build-apk.yml               GitHub Actions workflow (staged — ดู section APK)
-android/                       WebView APK wrapper
+scripts/
+  check.mjs                    zero-dep CI checks (syntax / imports / refs / AGP-Gradle-SDK matrix)
+  install-workflows.mjs        activate + drift-check: ci/workflows → .github/workflows
+ci/workflows/                  source ของ workflow (คัดลอกเข้า .github/workflows/ ด้วย npm run ci:install)
+  ci.yml                       web CI: checks + npm test + smoke test + actionlint
+  build-apk.yml                android CD: unit tests + assembleDebug + artifact + prerelease
+app/                           native Android app (Kotlin + Compose)
 public/
   index.html                   dashboard (OBD + Bike K-line + ROM)
   css/styles.css
@@ -106,7 +143,7 @@ test/
 
 ## ข้อจำกัด
 
-- Web Bluetooth/Serial รองรับเฉพาะ Chromium (Chrome/Edge) ผ่าน HTTPS
-- ROM read sub-command (`01 06`) เป็น convention ของ port นี้ — write frame ใช้รูปของ eculib โดยตรง
-- APK (WebView) ไม่ถึง Web Bluetooth/Serial → ใช้โหมดจริงผ่าน Chrome บน Android
+- ฝั่ง **web** ต้องใช้ Chromium (Chrome/Edge) ผ่าน HTTPS สำหรับ Web Bluetooth/Web Serial — ส่วน **แอป native** (`app/`) พูดกับ BLE adapter ตรง ๆ จึงไม่ต้องใช้เบราว์เซอร์
+- ROM read sub-command (`01 06`) เป็น convention ของ port นี้ — write frame ใช้รูปของ eculib โดยตรง (ทั้งฝั่ง JS และ Kotlin)
 - Simulator เป็นค่าประมาณเพื่อ demo/ทดสอบ
+- `app/` (native) กับ `public/` (web) เป็น 2 implementation ของ protocol เดียวกัน — แก้ logic แล้วรัน `npm test` + `npm run test:android` ทั้งคู่ (CI ทำให้อัตโนมัติ)

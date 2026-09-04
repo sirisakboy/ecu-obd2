@@ -1,0 +1,135 @@
+name: CI
+
+# Fast gate for every change to the web app + the Actions pipelines themselves.
+# The APK pipeline (unit tests + assembleDebug + release) lives in build-apk.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+
+      - name: Install deps (only if a lockfile is ever added)
+        if: hashFiles('package-lock.json') != ''
+        run: npm ci
+
+      - name: Syntax, import graph, asset refs, AGP/Gradle/SDK matrix
+        run: npm run check
+
+  test:
+    name: Protocol tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20.x', '22.x']
+        # package.json allows Node >=18, but 18 is EOL — kept as an advisory run.
+        include:
+          - node: '18.x'
+            advisory: true
+    continue-on-error: ${{ matrix.advisory == true }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install deps (only if a lockfile is ever added)
+        if: hashFiles('package-lock.json') != ''
+        run: npm ci
+
+      - name: npm test
+        run: npm test
+
+  smoke:
+    name: Web app smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+
+      - name: Serve the app and probe it over HTTP
+        run: |
+          set -euo pipefail
+          export PORT=3123
+          node server.mjs &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          base="http://127.0.0.1:$PORT"
+
+          ready=0
+          for _ in $(seq 1 40); do
+            if curl -fsS -o /dev/null "$base/"; then ready=1; break; fi
+            sleep 0.25
+          done
+          if [ "$ready" != 1 ]; then echo "::error::server.mjs never answered on :$PORT"; exit 1; fi
+
+          expect() { # url expected_http_code
+            local code
+            code=$(curl -s --max-time 5 --path-as-is -o /tmp/body -w '%{http_code}' "$1")
+            if [ "$code" != "$2" ]; then
+              echo "::error::$1 → HTTP $code (expected $2)"; exit 1
+            fi
+            echo "  ok  $1 → $code"
+          }
+
+          echo "Smoke:"
+          expect "$base/" 200
+          grep -q '<title>ECU OBD2' /tmp/body || { echo "::error::index.html looks wrong"; exit 1; }
+          expect "$base/js/ui/app.js" 200
+          expect "$base/css/styles.css" 200
+          expect "$base/js/protocol/elm327.js" 200
+          expect "$base/definitely-not-here.js" 404
+          # The static server must not walk out of public/.
+          code=$(curl -s --max-time 5 --path-as-is -o /dev/null -w '%{http_code}' "$base/../package.json")
+          if [ "$code" = 200 ]; then echo "::error::path traversal served package.json"; exit 1; fi
+          echo "  ok  $base/../package.json → $code (blocked)"
+
+          ctype=$(curl -s --max-time 5 -o /dev/null -w '%{content_type}' "$base/js/ui/app.js")
+          case "$ctype" in
+            text/javascript*) echo "  ok  app.js served as $ctype" ;;
+            *) echo "::error::app.js served as '$ctype' — ES modules die on a wrong MIME type"; exit 1 ;;
+          esac
+
+  lint-workflows:
+    name: Lint Actions workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Catches exactly the bug this repo started with: a typo'd action ref
+      # (`android/setup-android@v3`) that only fails minutes into a build.
+      - name: Install actionlint
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash
+          echo "${{ runner.temp }}" >> "$GITHUB_PATH"
+
+      - name: actionlint (shellcheck included)
+        run: |
+          set -euo pipefail
+          files=$(find .github/workflows ci/workflows -maxdepth 1 -name '*.yml' 2>/dev/null | sort -u || true)
+          if [ -n "$files" ]; then actionlint $files; else actionlint; fi
