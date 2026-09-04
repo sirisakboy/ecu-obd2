@@ -1,0 +1,28 @@
+# Node — the web app is zero-dependency, npm install is never required
+node_modules/
+npm-debug.log*
+coverage/
+dist/
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Gradle / Android build state (never commit these — .lock + binary caches)
+.gradle/
+build/
+.gradle-kotlin/
+.kotlin/
+captures/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing material — keep keystore out of git; CI signs debug builds itself
+*.jks
+*.keystore
+!debug.keystore
