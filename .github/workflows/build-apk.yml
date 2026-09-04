@@ -29,6 +29,11 @@ on:
       - 'scripts/**'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: 'ฉุกเฉิน: ข้าม testDebugUnitTest + static checks แล้วออก APK เลย (APK จะได้ป้ายกำกับว่าข้ามเทสต์)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,7 +76,12 @@ jobs:
           node-version: '22.x'
 
       - name: Static checks (fail in seconds, not after a 5-minute Gradle run)
+        if: ${{ !inputs.skip_tests }}
         run: node scripts/check.mjs
+
+      - name: Emergency mode note
+        if: ${{ inputs.skip_tests }}
+        run: echo "::warning::skip_tests=true — unit tests and static checks were NOT run for this APK"
 
       - name: Set up Gradle ${{ env.GRADLE_VERSION }}
         uses: gradle/actions/setup-gradle@v6
@@ -80,8 +90,13 @@ jobs:
           cache-provider: basic
           dependency-graph: disabled
 
-      - name: Test and build
+      - name: Test and build (normal path — a red test means no APK)
+        if: ${{ !inputs.skip_tests }}
         run: gradle testDebugUnitTest assembleDebug --no-daemon --console=plain --stacktrace --warning-mode=all
+
+      - name: Build only (emergency path, tests skipped)
+        if: ${{ inputs.skip_tests }}
+        run: gradle assembleDebug --no-daemon --console=plain --stacktrace --warning-mode=all
 
       - name: Verify APK
         run: |
@@ -118,7 +133,8 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # push หรือกดยิงเอง (workflow_dispatch) บน main ก็ออก Release ได้ — จำเป็นตอนฉุกเฉินที่ไม่มี commit ใหม่
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,11 +163,17 @@ jobs:
           echo "" >> notes.md
           echo "Commit: ${{ github.sha }}" >> notes.md
           echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> notes.md
+          title="APK build #${{ github.run_number }}"
+          if [ "${{ inputs.skip_tests }}" = "true" ]; then
+            echo "" >> notes.md
+            echo "> ⚠ Built with \`skip_tests=true\` — ข้าม Kotlin unit tests + static checks" >> notes.md
+            title="$title (tests skipped)"
+          fi
           # Re-runs reuse the tag instead of failing on "release already exists".
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/app-debug.apk --clobber
           else
             gh release create "$tag" dist/app-debug.apk \
-              --prerelease --title "APK build #${{ github.run_number }}" --notes-file notes.md
+              --prerelease --title "$title" --notes-file notes.md
           fi
           echo "Published: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$tag"
