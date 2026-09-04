@@ -74,7 +74,7 @@ app/                               native Android app (Kotlin + Compose, AGP 8.8
 | Pipeline | รันเมื่อไหร่ | ผลลัพธ์ |
 |---|---|---|
 | **CI** | ทุก push / PR เข้า `main` (+ `workflow_dispatch`) | เขียว/แดง — ไม่มี artifact |
-| **Build APK** | ทุก push / PR เข้า `main` ที่แก้ฝั่ง Android (ข้าม `.md`, `public/**`, `test/**`, `server.mjs`, `scripts/**`) | `app-debug.apk` เป็น artifact ของ run + **Release** `apk-<run number>` (prerelease) เฉพาะ push เข้า `main` |
+| **Build APK** | ทุก push / PR เข้า `main` ที่แก้ฝั่ง Android (ข้าม `.md`, `public/**`, `test/**`, `server.mjs`, `scripts/**`) | `app-debug.apk` เป็น artifact ของ run + **Release** `apk-<run number>` (prerelease) เฉพาะ push/Run workflow บน `main` — มี input `skip_tests` สำหรับออก APK ด่วนข้าม test gate |
 
 - เครื่องมือที่ lock กันไว้ใน `build-apk.yml`: **JDK 17 · Gradle 8.10.2 · AGP 8.8.0 · SDK/build-tools 35** (`npm run check` จะฟ้องถ้าแก้ `compileSdk` หรือ `agp` แล้วลืมอัปเดต workflow)
 - `gradle testDebugUnitTest assembleDebug` รันในคำสั่งเดียว → unit tests พัง = ไม่ได้ APK (ไม่ต้องรอ 5 นาทีแล้วรู้ว่า fail)
@@ -99,6 +99,64 @@ npm run ci:check     # ตรวจ drift: ไฟล์ใน .github/workflows 
 - Gradle ฟ้องเรื่อง AGP/compileSdk/SDK component → ดูตารางเวอร์ชันด้านบน แล้วแก้ `gradle/libs.versions.toml` + `env:` ใน workflow ให้สอดคล้องกัน (อย่าแก้ข้างเดียว)
 - repo ยัง **ไม่มี Gradle wrapper** (`gradlew`) → CI ดึง Gradle ผ่าน `gradle/actions/setup-gradle`; ถ้าจะ build บนเครื่องตัวเองง่ายสุดคือรัน `gradle wrapper --gradle-version 8.10.2` ครั้งเดียวแล้ว commit `gradlew` + `gradle/wrapper/` มาด้วย (CI จะเปลี่ยนไปใช้ `./gradlew` ได้เลย)
 - อย่า commit `.gradle/` หรือ `build/` (build cache + `.lock` files) — `.gitignore` ใน repo กันไว้แล้ว ถ้าติดมาจาก commit ก่อนหน้า: `git rm -r --cached .gradle && git commit`
+
+### 🚨 Runbook ยามฉุกเฉิน (แก้เองได้ ไม่ต้องรอใคร)
+
+**1. อยากได้ APK ด่วน ทั้งที่ CI แดงอยู่** — กดข้าม test gate ได้ (ตัว workflow มี input สำหรับกรณีนี้โดยเฉพาะ)
+
+```bash
+gh workflow run "Build APK" --ref main -f skip_tests=true
+# หรือ: Actions → Build APK → Run workflow → ติ๊ก skip_tests
+```
+ได้ทั้ง artifact และ Release (ชื่อ release จะต่อท้ายว่า `(tests skipped)` เพื่อไม่ให้หลุดใช้ผิด)
+
+**2. ดูว่าแดงเพราะอะไร**
+
+```bash
+gh run list -R sirisakboy/ecu-obd2 --workflow "Build APK" --limit 5
+gh run view <RUN_ID> -R sirisakboy/ecu-obd2 --log-failed | tail -60
+gh run view <RUN_ID> -R sirisakboy/ecu-obd2 --json conclusion,jobs   --jq '.jobs[] | select(.conclusion=="failure") | .name'
+```
+
+**3.เอา APK ตัวที่ใช้งานได้กลับมา** (ไม่ต้อง build ใหม่)
+
+```bash
+gh release list -R sirisakboy/ecu-obd2 --limit 5
+gh release download apk-2 -R sirisakboy/ecu-obd2 --pattern '*.apk'
+gh run download <RUN_ID> -R sirisakboy/ecu-obd2 -n ecu-obd2-apk   # หรือจาก artifact ของ run
+```
+
+**4. "no runs found" / push แล้ว CI ไม่รัน** — ไล่ 3 ข้อนี้ตามลำดับ
+
+| เช็ก | เหตุผล |
+|---|---|
+| `git log -1 --format=%s` ต้องอยู่บน **push เข้า `main`** (หรือ PR / กด Run workflow) | การ *สร้าง branch* ใน GitHub UI เป็น `create` event ไม่ใช่ `push` → workflow ไม่รัน |
+| ไฟล์ที่แก้ไม่ตกใน `paths-ignore` ของ `build-apk.yml` (`.md`, `public/**`, `test/**`, `scripts/**`, `server.mjs`, `.github/workflows/ci.yml`) | ตั้งใจให้ข้ามบิลด์ APK เวลาแก้ docs/ฝั่ง web — ถ้าจะบังคับบิลด์ ให้ `gh workflow run "Build APK" --ref main` |
+| Settings → Actions → General: **Allow all actions** + **Workflow permissions: Read and write** | ตั้งค่าผิด → `release` job 403 หรือทุก job ไม่รัน |
+
+**5.แก้ workflow แล้วไม่มีผล** — เพราะมีสองสำเนา (source + ตัวที่ active)
+
+```bash
+npm run ci:check     # บอกว่า drift ไหม
+npm run ci:install   # copy ci/workflows/*.yml → .github/workflows/
+git add .github/workflows && git commit -m "ci: sync workflows" && git push
+```
+
+**6.เน็ตล่ม / Actions ปิด / ต้อง build บนเครื่อง**
+
+```bash
+sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+gradle testDebugUnitTest assembleDebug --console=plain
+# ผลลัพธ์: app/build/outputs/apk/debug/app-debug.apk
+```
+repo ยังไม่มี `gradlew` — ถ้า build บนเครื่องบ่อย ๆ ทำให้ sekali: `gradle wrapper --gradle-version 8.10.2` แล้ว commit `gradlew` + `gradle/wrapper/` (ทีนี้ `./gradlew` ใช้ได้ทุกเครื่อง ไม่ต้องติดตั้ง Gradle เอง)
+
+**7.ปิด pipeline ชั่วคราว** → Actions → เลือก workflow → `···` → **Disable workflow** (หรือ `gh api -X PUT repos/sirisakboy/ecu-obd2/actions/workflows/build-apk.yml/disable`)
+
+**8.ย้อนกลับการตั้งค่า CI** → `git revert <sha> && npm run ci:install && git push` — ปลอดภัยเพราะ source ของ workflow อยู่ใน repo พร้อมกันทั้งสองสำเนา
+
+**9.อย่าลบ branch `main`** — GitHub ลบ run history ของ branch นั้นทิ้งทั้งแถว (เคยเกิดแล้ว: `apk-2` ยังอยู่แต่ `gh run list` กลายเป็นว่า "no runs found") และต้องไม่ตั้ง default branch เป็น branch ชั่วคราว
 
 ## โครงสร้าง
 
