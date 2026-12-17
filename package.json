@@ -1,7 +1,7 @@
 {
   "name": "ecu-obd2",
   "version": "0.1.0",
-  "description": "Web-based OBD-II diagnostic tool: live data, DTCs and freeze frames from ECU via ELM327 (BLE/USB Serial) or a built-in car simulator. Zero dependencies.",
+  "description": "Web-based OBD-II and Honda motorcycle K-Line diagnostics with ELM327, the read-only Smongrot SDK, and built-in simulators.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -9,12 +9,15 @@
     "check": "node scripts/check.mjs",
     "ci:install": "node scripts/install-workflows.mjs",
     "ci:check": "node scripts/install-workflows.mjs --check",
-    "test": "node scripts/check.mjs && node test/protocol.test.mjs && node test/honda.test.mjs",
+    "test": "node scripts/check.mjs && node test/protocol.test.mjs && node test/honda.test.mjs && node test/dtc-clear-gate.test.mjs && node test/ecu-id-profiles.test.mjs && node test/honda-ecu-id-profiles.test.mjs",
     "build:android": "gradle assembleDebug",
     "test:android": "gradle testDebugUnitTest"
   },
   "engines": {
     "node": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@smongrot/sdk": "0.1.3"
+  }
 }
