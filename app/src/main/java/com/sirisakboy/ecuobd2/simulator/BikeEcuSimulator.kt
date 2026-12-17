@@ -120,63 +120,39 @@ class SimulatedBikeCar {
                 val pids = payload.copyOfRange(1, payload.size)
                 val out = mutableListOf<Byte>()
                 out.add(0x41.toByte())
-                for (p in pids) out.add(p)
-
                 for (p in pids) {
                     val pid = p.toInt() and 0xFF
+                    out.add(p) // SAE response interleaves PID echo and value bytes
                     when (pid) {
                         0x01 -> {
-                            var b = 0
-                            if (dtcs.isNotEmpty()) b = b or 0x01
-                            if (running) b = b or (0x02 or 0x08)
-                            if (running && coolant > 70f) b = b or 0x04
-                            if (running && coolant > 55f) b = b or 0x40
-                            out.add(b.toByte())
+                            val status = (if (dtcs.isNotEmpty()) 0x80 or minOf(dtcs.size, 0x7F) else 0)
+                            out.add(status.toByte()); out.add(0.toByte()); out.add(0.toByte()); out.add(0.toByte())
                         }
-                        0x02, 0x0D -> out.add(((coolant + 40f).roundToInt().coerceIn(0, 255)).toByte())
-                        0x04 -> {
-                            val v = ((trimST + 100f) * 1.28f).roundToInt().coerceIn(0, 65535)
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
+                        0x04 -> out.add((throttleActual * 255f).roundToInt().coerceIn(0, 255).toByte())
+                        0x05 -> out.add((coolant + 40f).roundToInt().coerceIn(0, 255).toByte())
+                        0x06, 0x07 -> {
+                            val trim = if (pid == 0x06) trimST else trimLT
+                            out.add(((trim + 100f) * 1.28f).roundToInt().coerceIn(0, 255).toByte())
                         }
-                        0x05 -> {
-                            val v = ((trimLT + 100f) * 1.28f).roundToInt().coerceIn(0, 65535)
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
-                        }
-                        0x07, 0x0C -> {
+                        0x0B -> out.add((if (running) 30 + throttleActual * 80f else 25f).roundToInt().coerceIn(0, 255).toByte())
+                        0x0C -> {
                             val v = (rpm * 4f).roundToInt().coerceIn(0, 65535)
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
+                            out.add(((v ushr 8) and 0xFF).toByte()); out.add((v and 0xFF).toByte())
                         }
-                        0x08 -> {
-                            val v = (speed * 4f).roundToInt().coerceIn(0, 65535)
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
+                        0x0D -> out.add(speed.roundToInt().coerceIn(0, 255).toByte())
+                        0x0F -> out.add((airTemp + 40f).roundToInt().coerceIn(0, 255).toByte())
+                        0x10 -> {
+                            val v = (maf * 100f).roundToInt().coerceIn(0, 65535)
+                            out.add(((v ushr 8) and 0xFF).toByte()); out.add((v and 0xFF).toByte())
                         }
-                        0x0B -> {
-                            val v = if (running) (30 + throttleActual * 80f).roundToInt() else 25
-                            out.add(v.coerceIn(0, 255).toByte())
-                        }
-                        0x0E -> out.add(((throttleActual * 255f).roundToInt().coerceIn(0, 255)).toByte())
-                        0x11, 0x13 -> {
-                            val v = (o2 * 320f).roundToInt().coerceIn(0, 65535)
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
-                        }
-                        0x24 -> out.add(((fuel * 2.55f).roundToInt().coerceIn(0, 255)).toByte())
-                        0x25 -> out.add(((airTemp + 40f).roundToInt().coerceIn(0, 255)).toByte())
-                        0x2F -> {
-                            val v = (voltage * 256f).roundToInt().coerceIn(0, 65535)
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
-                        }
+                        0x11 -> out.add((throttleActual * 255f).roundToInt().coerceIn(0, 255).toByte())
+                        0x14 -> { out.add((o2 * 200f).roundToInt().coerceIn(0, 255).toByte()); out.add(128.toByte()) }
+                        0x2F -> out.add((fuel * 2.55f).roundToInt().coerceIn(0, 255).toByte())
                         0x42 -> {
-                            val v = (maf * 100f).roundToInt().coerceIn(0, 16777215)
-                            out.add(((v ushr 16) and 0xFF).toByte())
-                            out.add(((v ushr 8) and 0xFF).toByte())
-                            out.add((v and 0xFF).toByte())
+                            val v = (voltage * 1000f).roundToInt().coerceIn(0, 65535)
+                            out.add(((v ushr 8) and 0xFF).toByte()); out.add((v and 0xFF).toByte())
                         }
+                        else -> return listOf(byteArrayOf(0x7F, 0x01, 0x31))
                     }
                 }
                 listOf(out.toByteArray())

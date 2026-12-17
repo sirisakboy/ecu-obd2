@@ -21,9 +21,9 @@ function threeBytes(n) {
 function toHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
-/** Encode a signed fuel trim percentage (-100..100) as 2 OBD bytes: (v+100)*1.28. */
+/** SAE J1979 one-byte fuel-trim encoding: A / 1.28 - 100 percent. */
 function encTrim(v) {
-  return twoBytes((v + 100) * 1.28);
+  return [clamp(Math.round((v + 100) * 1.28), 0, 255)];
 }
 function hexToBytes(hex) {
   const bytes = new Uint8Array(hex.length >> 1);
@@ -139,52 +139,33 @@ class SimulatedCar {
     }
   }
 
-  /** Encode one PID value (mode 01) or null if unsupported. */
+  /** Encode standard SAE J1979 mode-01 PID values, or null if unsupported. */
   _pidValue(pid) {
     const r = this.running;
     switch (pid) {
       case 0x01: {
-        let b = 0;
-        if (this.dtcs.size) b |= 0x01; // MIL on
-        if (r) b |= 0x02 | 0x08; // running + PFI
-        if (r && this.coolant > 70) b |= 0x04; // closed loop
-        if (r && this.coolant > 55) b |= 0x40; // warm
-        return [b];
+        const statusA = this.dtcs.size ? 0x80 | Math.min(this.dtcs.size, 0x7f) : 0;
+        return [statusA, 0, 0, 0];
       }
-      case 0x02:
-      case 0x0d:
-        return [clamp(this.coolant + 40, 0, 255)];
-      case 0x04:
-        return encTrim(clamp(this.trimST, -100, 100));
-      case 0x05:
-        return encTrim(clamp(this.trimLT, -100, 100));
-      case 0x06:
-        return twoBytes(420);
-      case 0x07:
-        return twoBytes((this.rpm + 4) * 4);
-      case 0x0c:
-        return twoBytes(this.rpm * 4);
+      case 0x04: return [Math.round(clamp(this.throttleActual, 0, 1) * 255)];
+      case 0x05: return [clamp(this.coolant + 40, 0, 255)];
+      case 0x06: return encTrim(clamp(this.trimST, -100, 100));
+      case 0x07: return encTrim(clamp(this.trimLT, -100, 100));
       case 0x08:
-        return twoBytes(this.speed * 4);
-      case 0x0b:
-        return [r ? Math.round(30 + this.throttleActual * 80) : 25];
-      case 0x0e:
-        return [Math.round(this.throttleActual * 255)];
-      case 0x11:
-      case 0x13:
-        return twoBytes(this.o2 * 320);
-      case 0x24:
-        return [Math.round(this.fuel * 2.55)];
-      case 0x25:
-        return [clamp(this.airTemp + 40, 0, 255)];
-      case 0x29:
-        return [100];
-      case 0x2f:
-        return twoBytes(this.voltage * 256);
-      case 0x42:
-        return threeBytes(this.maf * 100);
-      default:
-        return null;
+      case 0x09: return [128];
+      case 0x0a: return [140]; // 420 kPa (A * 3)
+      case 0x0b: return [r ? Math.round(30 + this.throttleActual * 80) : 25];
+      case 0x0c: return twoBytes(this.rpm * 4);
+      case 0x0d: return [clamp(Math.round(this.speed), 0, 255)];
+      case 0x0e: return [128]; // 0 degrees advance
+      case 0x0f: return [clamp(this.airTemp + 40, 0, 255)];
+      case 0x10: return twoBytes(this.maf * 100);
+      case 0x11: return [Math.round(this.throttleActual * 255)];
+      case 0x14: return [Math.round(this.o2 * 200), 128];
+      case 0x2f: return [Math.round(this.fuel * 2.55)];
+      case 0x31: return twoBytes(0);
+      case 0x42: return twoBytes(this.voltage * 1000);
+      default: return null;
     }
   }
 
@@ -232,11 +213,11 @@ class SimulatedCar {
     while (end > 0 && pids[end - 1] === 0x00) end--;
     if (end === 0) return this._nrc(0x01, 0x31);
     const real = pids.slice(0, end);
-    const out = [0x41, ...real];
+    const out = [0x41];
     for (const pid of real) {
       const bytes = this._pidValue(pid);
       if (!bytes) return this._nrc(0x01, 0x31);
-      out.push(...bytes);
+      out.push(pid, ...bytes);
     }
     return this._frames([new Uint8Array(out)]);
   }
@@ -284,9 +265,12 @@ class SimulatedCar {
   }
 
   _dtcName(hi, lo) {
-    const value = (hi << 8) | lo;
-    const type = { 2: 'P', 3: 'C', 4: 'B', 5: 'U' }[value >> 12];
-    return type ? `${type}${String(value & 0x0fff).padStart(4, '0')}` : null;
+    const value = ((hi & 0xff) << 8) | (lo & 0xff);
+    if (value === 0) return null;
+    const type = { 0: 'P', 1: 'C', 2: 'B', 3: 'U' }[(value >> 14) & 0x03];
+    const digit = (value >> 12) & 0x03;
+    const suffix = (value & 0x0fff).toString(16).toUpperCase().padStart(3, '0');
+    return `${type}${digit}${suffix}`;
   }
 
   _nrc(pid, nrc) {

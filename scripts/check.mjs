@@ -59,6 +59,10 @@ for (const file of jsFiles) {
 // --- 2/3. import graph ----------------------------------------------------
 const IMPORT_RE = /(?:\bfrom|\bimport)\s*['"]([^'"]+)['"]/g;
 for (const file of jsFiles) {
+  // Third-party SDK is pinned and vendored under its MIT license; its generated
+  // protocol spec contains colon-delimited strings that look like imports to
+  // this lightweight regex checker. Its actual module graph is tested below.
+  if (rel(file).startsWith('public/vendor/')) continue;
   const text = await readFile(file, 'utf8');
   const browser = rel(file).startsWith('public/');
   let m;
@@ -109,6 +113,22 @@ for (const css of allFiles.filter((f) => f.endsWith('.css'))) {
   await checkRefs(css, await readFile(css, 'utf8'), CSS_URL_RE);
 }
 
+// Workflow values are usually written as `${{ env.NAME }}`, so resolve those from the
+// workflow's own `env:` block before regex-scanning it — otherwise the version guards
+// silently match nothing and the check looks green while doing nothing.
+const ENV_LINE = /^[ \t]+([A-Z][A-Z0-9_]*):[ \t]*(.+?)[ \t]*$/gm;
+function parseYamlScalar(raw) {
+  const v = raw.trim();
+  const q = v[0];
+  if ((q === "'" || q === '"') && v.indexOf(q, 1) > 0) return v.slice(1, v.indexOf(q, 1));
+  return v.replace(/\s+#.*$/, '').trim(); // strip a trailing YAML comment
+}
+function resolveEnv(text) {
+  const map = {};
+  for (const m of text.matchAll(ENV_LINE)) if (!(m[1] in map)) map[m[1]] = parseYamlScalar(m[2]);
+  return text.replace(/\$\{\{\s*env\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (s, k) => (k in map ? map[k] : s));
+}
+
 // --- 6. Android build contract (app/ + gradle catalog + workflows) -------
 const appGradle = join(ROOT, 'app', 'build.gradle.kts');
 const catalog = join(ROOT, 'gradle', 'libs.versions.toml');
@@ -119,11 +139,16 @@ if (existsSync(appGradle) && existsSync(catalog)) {
   const toml = await readFile(catalog, 'utf8');
   const compileSdk = Number(/compileSdk\s*=\s*(\d+)/.exec(app)?.[1]);
   const agp = /agp\s*=\s*"([\d.]+)"/.exec(toml)?.[1];
-  const gradleVersion = /gradle-version:\s*['"]?([\d.]+)/.exec(
-    (await Promise.all(workflows.map((f) => readFile(f, 'utf8')))).join('\n'),
-  )?.[1];
+  const wfDocs = [];
+  for (const f of workflows) wfDocs.push({ file: rel(f), text: resolveEnv(await readFile(f, 'utf8')) });
+  const wfAll = wfDocs.map((w) => w.text).join('\n');
+  const gradleVersion = /gradle-version:\s*['"]?([\d.]+)/.exec(wfAll)?.[1];
   if (!compileSdk) fail('app/build.gradle.kts', 'compileSdk not found');
   if (!agp) fail('gradle/libs.versions.toml', 'agp version not found in [versions]');
+  if (agp && !gradleVersion) {
+    fail('workflows', 'no gradle-version found to check against AGP ' + agp,
+      'CI must pin Gradle, e.g. `gradle-version: \'8.10.2\'` (a literal, or via `env:`)');
+  }
 
   // AGP ⇄ minimum Gradle, from https://developer.android.com/build/releases/about-agp
   const MIN_GRADLE = {
@@ -145,11 +170,10 @@ if (existsSync(appGradle) && existsSync(catalog)) {
   }
 
   // The SDK platform the workflow installs must cover compileSdk.
-  for (const wf of workflows) {
-    const text = await readFile(wf, 'utf8');
+  for (const { file, text } of wfDocs) {
     for (const m of text.matchAll(/platforms;android-(\d+)/g)) {
       if (compileSdk && Number(m[1]) < compileSdk) {
-        fail(rel(wf), `installs platforms;android-${m[1]} but app compileSdk is ${compileSdk}`,
+        fail(file, `installs platforms;android-${m[1]} but app compileSdk is ${compileSdk}`,
           'assembleDebug would fail in CI');
       }
       pass();

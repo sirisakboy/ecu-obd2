@@ -68,8 +68,12 @@ export async function createBluetoothTransport({ log = () => {} } = {}) {
     name: 'Bluetooth',
     init: async () => {
       notifyChar.addEventListener('valuechanged', (e) => {
-        const chunk = e.target.value;
-        buf = new Uint8Array([...buf, ...chunk]);
+        const view = e.target.value;
+        const chunk = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+        const joined = new Uint8Array(buf.length + chunk.length);
+        joined.set(buf);
+        joined.set(chunk, buf.length);
+        buf = joined;
         flushLines();
       });
       await notifyChar.startNotifications();

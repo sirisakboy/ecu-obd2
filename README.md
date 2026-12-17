@@ -16,13 +16,13 @@
 
 ```bash
 npm start          # web → http://localhost:3000  (เปลี่ยนพอร์: PORT=8080 npm start)
-npm test           # static checks (zero-dep) + 39 automated tests (OBD-II 20 + Honda K-line 19)
+npm test           # static checks + OBD-II/Honda protocol tests (20+19) + DTC write-gate and ECU ID catalog checks
 npm run check      # เฉพาะ static checks: syntax, import graph, asset refs, AGP/Gradle/SDK matrix
 npm run build:android   # APK (ต้อง_Android SDK + Gradle_บนเครื่อง — CI ทำให้อัตโนมัติอยู่แล้ว)
 npm run test:android    # Kotlin unit tests (app/src/test)
 ```
 
-ฝั่ง web เป็น zero-dependency — ไม่ต้อง `npm install`
+เว็บใช้ dependency ที่ pin ไว้สำหรับ Honda K-Line SDK (`@smongrot/sdk` 0.1.3) ซึ่ง vendored พร้อม MIT license; ติดตั้ง dependencies ก่อนรันด้วย `npm install` หรือ `npm ci`.
 
 ## ใช้กับ OBD2 Bluetooth 📶
 
@@ -34,7 +34,11 @@ npm run test:android    # Kotlin unit tests (app/src/test)
 
 ## โหมด Bike ECU (Honda K-line)
 
-JS port ของโปรโตคอล Honda K-line จาก `eculib/honda.py` — message format `mtype + length + data + 8-bit checksum` (two’s complement), response validation ตามกฎ eculib (mtype 1 byte → resp = `mtype & 0x0F`, 2 bytes → เท่ากัน, 3 bytes → `mtype[:2] | 0x10`)
+ในหน้าเว็บส่วน **Honda K-Line SDK · read-only diagnostics** ใช้ `@smongrot/sdk` 0.1.3 สำหรับระบุ ECM, อ่าน live fields ตาม profile ที่ตรวจพบ และอ่าน fault codes รุ่น beta จาก USB K-Line cable ผ่าน Web Serial (Chrome/Edge บน desktop, HTTPS หรือ localhost). เลือก **Connect USB K-Line** แล้วเลือกพอร์ต; ใช้ไฟล์ source ที่ vendored ใน `public/vendor/smongrot-sdk/` พร้อม MIT license. ฐานข้อมูล `public/data/honda-ecu-id-profiles.json` นำรายการ ECU ID/region/MCU จาก PDF ที่แนบมา และจะแสดงผลเมื่อ ECM ID ตรงกันแบบ exact. PDF ไม่ได้เชื่อม ECM ID แต่ละตัวกับชื่อรุ่น/part number โดยตรง จึงไม่เดาความสัมพันธ์นั้น และไม่ใช้ข้อมูลนี้อนุมัติคำสั่งเขียนใด ๆ. SDK นี้เป็น read-only โดยเจตนา — ไม่มีคำสั่ง clear DTC, reset, erase หรือ flash; fault codes ที่อ่านได้เป็น beta และความเข้ากันได้ขึ้นกับ ECU/cable.
+
+มีโครง write-gate แยกใน `public/js/honda/dtc-clear-gate.js` สำหรับ API `s.dtc.clear({ confirm, repaired, reason })`: หยุด live, ต้องยืนยันเครื่องดับ, อ่าน DTC ก่อน/หลัง, ตรวจ ECM ID เทียบกับ procedure ที่ bench-verified, และบันทึก audit log ใน localStorage (สูงสุด 500 รายการ) หรือ sink ที่แอปส่งให้ได้; localStorage เป็นบันทึกในเครื่องที่ผู้ใช้แก้ไขได้ ไม่ใช่ audit storage แบบ tamper-proof. ปัจจุบันไม่มี procedure ที่ลงทะเบียนไว้ ดังนั้นจะปฏิเสธก่อนส่งเฟรมทุกครั้ง จนกว่าจะดักและยืนยันคำสั่งจาก Honda MCS/HDS สำหรับ ECM รุ่นจริง; ไม่มีการเพิ่ม DTC OFF หรือการแก้ ROM เพื่อซ่อนข้อผิดพลาด.
+
+ส่วน legacy ด้านล่างเป็นโปรโตคอล Honda K-line จาก `eculib/honda.py` — message format `mtype + length + data + 8-bit checksum` (two’s complement), response validation ตามกฎ eculib (mtype 1 byte → resp = `mtype & 0x0F`, 2 bytes → เท่ากัน, 3 bytes → `mtype[:2] | 0x10`)
 
 | ฟังก์ชัน | คำสั่ง | หมายเหตุ |
 |---|---|---|
@@ -190,6 +194,8 @@ public/
 test/
   protocol.test.mjs            OBD-II stack tests (20)
   honda.test.mjs               Honda K-line tests (19, รวม ROM read/write)
+  dtc-clear-gate.test.mjs      Honda DTC write-gate safety tests
+  ecu-id-profiles.test.mjs     ECU ID catalog and vendored SDK import checks
 ```
 
 ## จุดที่ต่างจาก eculib (Python) — port แบบ defensive

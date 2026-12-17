@@ -302,22 +302,22 @@ export class ELM327 {
 
   // ------------------------------------------------------------ read APIs
 
-  /** Split a PID list into frames that fit the protocol (ISO-safe = ≤3 data bytes). */
+  /** Split PID batches to fit one response frame, including mode/PID echoes. */
   chunkPids(pids) {
-    const limit = this.isCAN ? 4 : 3;
+    const limit = this.isCAN ? 8 : 6;
     const chunks = [];
     let cur = [];
-    let used = 0;
+    let used = 1; // positive mode echo (0x41)
     for (const pid of pids) {
       const spec = PIDS[pid];
-      const b = spec ? spec.bytes : 1;
-      if (cur.length && used + b > limit) {
+      const cost = 1 + (spec ? spec.bytes : 1); // PID echo + data bytes
+      if (cur.length && used + cost > limit) {
         chunks.push(cur);
         cur = [];
-        used = 0;
+        used = 1;
       }
       cur.push(pid);
-      used += b;
+      used += cost;
     }
     if (cur.length) chunks.push(cur);
     return chunks;
@@ -327,12 +327,19 @@ export class ELM327 {
   readPids(pids) {
     const payload = new Uint8Array([0x01, ...pids]);
     return this.requestData(payload).then((data) => {
-      // data (mode-ack byte already stripped) = [<pid echo...>, <values...>]
-      let off = pids.length;
+      // SAE J1979 positive replies interleave each PID echo and its data.
+      let off = 0;
       const out = {};
       for (const pid of pids) {
         const spec = PIDS[pid];
         if (!spec) throw new OBDError(`PID 0x${pid.toString(16)} not in table`);
+        if (off >= data.length || data[off] !== pid) {
+          throw new OBDError(`Malformed mode 01 response: expected PID 0x${pid.toString(16).padStart(2, '0')}`, { raw: toHex(data) });
+        }
+        off++;
+        if (off + spec.bytes > data.length) {
+          throw new OBDError(`Truncated mode 01 response for PID 0x${pid.toString(16).padStart(2, '0')}`, { raw: toHex(data) });
+        }
         const raw = data.slice(off, off + spec.bytes);
         off += spec.bytes;
         out[pid] = spec.decode ? spec.decode(raw) : Array.from(raw);

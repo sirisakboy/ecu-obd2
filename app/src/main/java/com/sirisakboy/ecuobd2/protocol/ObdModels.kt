@@ -3,6 +3,7 @@ package com.sirisakboy.ecuobd2.protocol
 data class EngineStatus(
     val raw: Int = 0,
     val mil: Boolean = false,
+    val dtcCount: Int = 0,
     val running: Boolean = false,
     val closedLoop: Boolean = false,
     val pfi: Boolean = false,
