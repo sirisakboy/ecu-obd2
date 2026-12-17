@@ -5,7 +5,9 @@
 1. **OBD-II (Bluetooth เป็นหลัก)** — ELM327 ผ่าน **Web Bluetooth (BLE)** (หรือ USB Serial) — สำหรับรถที่มี OBD-II port
 2. **Bike ECU — Honda K-line** (port ของ [eculib](https://github.com/sirisakboy/eculib) + ROM read/write ที่ eculib ยังไม่มี) — ต่อ FTDI/K-line dongle ตรงเข้า ECU ผ่าน Web Serial @ 10400 baud
 
-มี **Simulator** ทั้งสองโหมด — ทดสอบในเบราว์เซอร์ได้โดยไม่ต้องมีอุปกรณ์จริง
+ออกแบบ workflow สำหรับ **ร้านซ่อมรถจักรยานยนต์และช่างเทคนิค**: เริ่มจากใบงาน (RO), ระบุทะเบียน/รุ่น/เลขไมล์/อาการ, เชื่อมต่อ ECU, ตรวจ DTC และส่งออกบันทึกงาน. ข้อมูลใบงานเก็บใน localStorage ของเครื่องนั้น ไม่ใช่ระบบฐานข้อมูลหลายผู้ใช้หรือระบบจัดการลูกค้า.
+
+มี **Simulator** ทั้งสองโหมด — ใช้ฝึกช่างได้โดยไม่ต้องต่อรถจริง
 และมีแอป Android **native (Kotlin + Compose)** ในโฟลเดอร์ `app/` ที่ **GitHub Actions auto-build APK ให้ทุก push เข้า `main`**
 
 [![CI](https://github.com/sirisakboy/ecu-obd2/actions/workflows/ci.yml/badge.svg)](https://github.com/sirisakboy/ecu-obd2/actions/workflows/ci.yml)
