@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Workshop Diagnostics — Motorcycle Service Bay</title>
+  <title>ECU OBD2 — Motorcycle ECU Tool</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">⬡ BAY<span>DIAGNOSTICS</span> <small class="brand-sub">MOTORCYCLE WORKSHOP</small></div>
+    <div class="brand">⬡ ECU <span>OBD2</span> <small class="brand-sub">🏍️ BIKE ECU</small></div>
     <div class="topbar-status">
       <span id="conn-dot" class="dot off"></span>
       <span id="conn-text" class="conn-text">Disconnected</span>
@@ -21,57 +21,15 @@
   </header>
 
   <main>
-    <section class="shop-intro">
-      <div>
-        <p class="eyebrow">เวิร์กช็อป · TECHNICIAN WORKFLOW</p>
-        <h1>ระบบวิเคราะห์รถจักรยานยนต์<br><span>สำหรับงานซ่อมในร้าน</span></h1>
-        <p class="shop-copy">เปิดใบงาน ระบุรถและอาการ ตรวจวิเคราะห์ แล้วบันทึกผลสำหรับช่างและลูกค้า — ไม่ใช่แอปวิเคราะห์รถสำหรับผู้ใช้ทั่วไป</p>
-      </div>
-      <div class="workflow" aria-label="Workshop workflow">
-        <div class="workflow-step active"><b>01</b><span>รับรถ</span></div><i></i>
-        <div class="workflow-step"><b>02</b><span>เชื่อมต่อ</span></div><i></i>
-        <div class="workflow-step"><b>03</b><span>ตรวจระบบ</span></div><i></i>
-        <div class="workflow-step"><b>04</b><span>สรุปงาน</span></div>
-      </div>
-    </section>
-
-    <section class="card work-order-card" id="work-order-card">
-      <div class="card-head">
-        <div><p class="eyebrow">ใบสั่งซ่อม · WORK ORDER</p><h2 id="work-order-title">เปิดใบงานซ่อม</h2></div>
-        <span id="work-order-status" class="badge warn">ยังไม่มีใบงาน</span>
-      </div>
-      <form id="work-order-form">
-        <div class="work-order-grid">
-          <label>เลขที่ใบงาน / RO <input id="wo-number" name="number" placeholder="Auto-generated if blank" autocomplete="off" /></label>
-          <label>ช่างผู้รับผิดชอบ / Technician <input id="wo-technician" name="technician" placeholder="Name or staff ID" required /></label>
-          <label>ชื่อลูกค้า / Fleet <input id="wo-customer" name="customer" placeholder="Optional" autocomplete="off" /></label>
-          <label>ทะเบียน / รหัสรถ <input id="wo-plate" name="plate" placeholder="Required to open job" required autocomplete="off" /></label>
-          <label>ยี่ห้อ / รุ่นรถจักรยานยนต์ <input id="wo-vehicle" name="vehicle" placeholder="e.g. Honda Wave 125i" required /></label>
-          <label>ปีรถ <input id="wo-year" name="year" inputmode="numeric" placeholder="If known" /></label>
-          <label>เลขไมล์ / km <input id="wo-odometer" name="odometer" inputmode="numeric" placeholder="km" /></label>
-          <label class="wide">อาการที่ลูกค้าแจ้ง / Customer concern <textarea id="wo-concern" name="concern" rows="2" placeholder="Record what the customer reported; keep diagnosis separate."></textarea></label>
-        </div>
-        <div class="work-order-actions">
-          <p class="hint">Job details are saved on this device only. Avoid entering sensitive customer information on shared terminals.</p>
-          <div class="controls-row">
-            <button id="wo-start" class="btn primary" type="submit">เปิดใบงาน</button>
-            <button id="wo-export" class="btn small" type="button" disabled>ส่งออกประวัติงาน</button>
-            <button id="wo-close" class="btn small ghost" type="button" disabled>ปิดใบงาน</button>
-          </div>
-        </div>
-        <div id="wo-summary" class="work-order-summary hidden" aria-live="polite"></div>
-      </form>
-    </section>
-
     <!-- Connection -->
     <section class="card">
-      <h2>Diagnostic equipment</h2>
+      <h2>Connection</h2>
       <div class="controls-row">
         <label>Device
           <select id="device">
             <option value="bluetooth">ELM327 — Bluetooth (BLE)</option>
             <option value="serial">ELM327 — USB Serial</option>
-            <option value="sim">Training simulator (no vehicle)</option>
+            <option value="sim">Simulator (demo, no hardware)</option>
           </select>
         </label>
         <label>Protocol
@@ -123,23 +81,10 @@
           <button id="bike-connect" class="btn primary small">Connect</button>
         </div>
       </div>
-      <div class="card" id="honda-sdk-panel">
-        <div class="card-head">
-          <h3>Honda K-Line SDK · read-only diagnostics</h3>
-          <button id="honda-sdk-connect" class="btn primary small">Connect USB K-Line</button>
-        </div>
-        <p class="hint">Read-only SDK session for ECM identity, supported live fields, and beta fault-code reading. This connection cannot erase codes, reset, write, or flash the ECU. Requires desktop Chrome/Edge over HTTPS and a compatible USB K-Line cable.</p>
-        <div id="honda-sdk-status" class="hint" role="status">Not connected</div>
-        <div id="honda-sdk-live" class="tables-grid" aria-live="polite"></div>
-        <div class="controls-row">
-          <button id="honda-sdk-faults" class="btn small" disabled>Read fault codes (beta)</button>
-          <div id="honda-sdk-fault-list" class="hint"></div>
-        </div>
-      </div>
       <div class="controls-row">
         <label>Device
           <select id="bike-device">
-            <option value="sim">Training simulator (no vehicle)</option>
+            <option value="sim">Simulator (demo, no hardware)</option>
             <option value="serial">FTDI / K-line dongle — Serial 10400</option>
           </select>
         </label>
@@ -184,9 +129,6 @@
         <div id="bike-tables" class="tables-grid"></div>
       </div>
 
-      <details class="advanced-bench">
-        <summary>Advanced bench-only ROM / flash operations · high risk</summary>
-        <p class="bench-warning">Use only with a verified ECU-specific procedure, stable bench power, a validated backup and explicit customer authorization. Never infer compatibility from manufacturer, model name, or a candidate profile.</p>
       <div class="rom-zone">
         <h3 class="panel-title">ROM read/write <span class="mono dim">7e 01 06 / 0b</span></h3>
         <div class="controls-row">
@@ -223,12 +165,11 @@
           <button id="bike-post-write" class="btn small danger" disabled>Post-write (7e)</button>
         </div>
       </div>
-      </details>
     </section>
 
-    <!-- Technician training simulator -->
+    <!-- Simulator controls -->
     <section class="card hidden" id="sim-panel">
-      <h2>Technician training simulator</h2>
+      <h2>Simulator controls</h2>
       <div class="controls-row">
         <label class="switch">
           <input type="checkbox" id="sim-ignition" />
@@ -274,7 +215,7 @@
           <h2>Diagnostic Trouble Codes</h2>
           <div class="card-actions">
             <button id="dtc-read" class="btn small">Read (03)</button>
-            <button id="dtc-clear" class="btn small danger" disabled title="No verified clear procedure registered for this exact ECU">Clear unavailable</button>
+            <button id="dtc-clear" class="btn small danger">Clear (04)</button>
           </div>
         </div>
         <div id="readiness" class="readiness hidden"></div>

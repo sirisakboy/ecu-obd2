@@ -219,7 +219,7 @@ class MainViewModel : ViewModel() {
 
     private fun startObdPolling() {
         obdPollJob?.cancel()
-        val pids = listOf(0x01, 0x0C, 0x0D, 0x05, 0x0F, 0x11, 0x2F, 0x10, 0x42, 0x0B, 0x14, 0x06, 0x07)
+        val pids = listOf(0x01, 0x0C, 0x0D, 0x0E, 0x08, 0x24, 0x25, 0x2F, 0x0B, 0x11, 0x04, 0x05, 0x42)
         obdPollJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive && _obdState.value.isConnected) {
                 try {
@@ -228,17 +228,17 @@ class MainViewModel : ViewModel() {
 
                     val status = res[0x01] as? EngineStatus
                     val rpm = (res[0x0C] as? Float) ?: _obdState.value.rpm
-                    val coolant = (res[0x05] as? Float) ?: _obdState.value.coolantC
-                    val throttle = (res[0x11] as? Float) ?: _obdState.value.throttlePct
-                    val speed = (res[0x0D] as? Float) ?: _obdState.value.speedKmh
-                    val fuel = (res[0x2F] as? Float) ?: _obdState.value.fuelPct
-                    val airTemp = (res[0x0F] as? Float) ?: _obdState.value.airTempC
-                    val volt = (res[0x42] as? Float) ?: _obdState.value.voltage
+                    val coolant = (res[0x0D] as? Float) ?: _obdState.value.coolantC
+                    val throttle = (res[0x0E] as? Float) ?: _obdState.value.throttlePct
+                    val speed = (res[0x08] as? Float) ?: _obdState.value.speedKmh
+                    val fuel = (res[0x24] as? Float) ?: _obdState.value.fuelPct
+                    val airTemp = (res[0x25] as? Float) ?: _obdState.value.airTempC
+                    val volt = (res[0x2F] as? Float) ?: _obdState.value.voltage
                     val map = (res[0x0B] as? Float) ?: _obdState.value.mapKpa
-                    val o2 = (res[0x14] as? Float) ?: _obdState.value.o2Volts
-                    val stft = (res[0x06] as? Float) ?: _obdState.value.trimStPct
-                    val ltft = (res[0x07] as? Float) ?: _obdState.value.trimLtPct
-                    val maf = (res[0x10] as? Float) ?: _obdState.value.maf
+                    val o2 = (res[0x11] as? Float) ?: _obdState.value.o2Volts
+                    val stft = (res[0x04] as? Float) ?: _obdState.value.trimStPct
+                    val ltft = (res[0x05] as? Float) ?: _obdState.value.trimLtPct
+                    val maf = (res[0x42] as? Float) ?: _obdState.value.maf
 
                     _obdState.update { s ->
                         s.copy(

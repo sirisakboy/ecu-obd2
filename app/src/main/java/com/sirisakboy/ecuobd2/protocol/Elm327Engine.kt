@@ -2,6 +2,8 @@ package com.sirisakboy.ecuobd2.protocol
 
 import com.sirisakboy.ecuobd2.transport.Transport
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -23,6 +25,7 @@ class Elm327Engine(
     private var pendingCmd: String = ""
     private var pendingLines = mutableListOf<String>()
     private var pendingMatch: Regex? = null
+    private val stateLock = Mutex()
 
     val isCAN: Boolean
         get() = protocolName.startsWith("CAN")
@@ -42,17 +45,21 @@ class Elm327Engine(
         val raw = rawLine.trim()
         if (raw.isEmpty()) return
 
-        val deferred = pendingDeferred
-        if (deferred == null) {
+        // Use a simple check first to avoid locking every single line if nothing is pending
+        if (pendingDeferred == null) {
             log(raw, "recv", "info")
             return
         }
 
+        // We don't lock here to avoid blocking the transport thread, 
+        // but we handle the deferred carefully.
         if (raw.equals(pendingCmd, ignoreCase = true)) {
             return // skip command echo
         }
 
         val upper = raw.uppercase()
+        val deferred = pendingDeferred ?: return
+
         when {
             upper.startsWith("READY") -> {
                 val lines = pendingLines.toList()
@@ -72,7 +79,6 @@ class Elm327Engine(
                 deferred.completeExceptionally(ObdException("NO DATA from adapter", "NO_DATA", raw))
             }
             upper.matches(Regex("^[0-9A-F]{4,26}$")) && (upper.startsWith("7DF1") || upper.startsWith("7D01")) -> {
-                // Ignore stray request header echo
                 log(raw, "recv", "info")
             }
             else -> {
@@ -92,7 +98,7 @@ class Elm327Engine(
         cmd: String,
         timeoutMs: Long = 4000L,
         matchRegex: Regex? = null
-    ): List<String> {
+    ): List<String> = stateLock.withLock {
         log(cmd, "send", null)
         pendingCmd = cmd
         pendingLines.clear()
@@ -112,7 +118,7 @@ class Elm327Engine(
                 throw ObdException("Timeout waiting for adapter response ($cmd)", "TIMEOUT")
             }
         }
-        return result
+        return@withLock result
     }
 
     suspend fun reset(): String {
@@ -240,87 +246,121 @@ class Elm327Engine(
     }
 
     suspend fun readPids(pids: List<Int>): Map<Int, Any> {
-        require(pids.isNotEmpty() && pids.all { it in 0..0xFF }) { "PID list must contain byte values" }
-        val responseLimit = if (isCAN) 8 else 6
-        fun responseBytes(pid: Int) = 1 + when (pid) {
-            0x01 -> 4
-            0x0C, 0x10, 0x20, 0x22, 0x31, 0x42, 0x44 -> 2
-            else -> 1
+        val payload = ByteArray(1 + pids.size)
+        payload[0] = 0x01.toByte()
+        for (i in pids.indices) {
+            payload[1 + i] = pids[i].toByte()
         }
-        val results = mutableMapOf<Int, Any>()
-        var chunk = mutableListOf<Int>()
-        var used = 1 // positive mode echo
-        for (pid in pids) {
-            val cost = responseBytes(pid) // PID echo + value bytes
-            if (chunk.isNotEmpty() && used + cost > responseLimit) {
-                results.putAll(readPidChunk(chunk))
-                chunk = mutableListOf()
-                used = 1
-            }
-            chunk.add(pid)
-            used += cost
-        }
-        if (chunk.isNotEmpty()) results.putAll(readPidChunk(chunk))
-        return results
-    }
 
-    private suspend fun readPidChunk(pids: List<Int>): Map<Int, Any> {
-        val payload = byteArrayOf(0x01) + pids.map { it.toByte() }.toByteArray()
         val data = requestData(payload)
-        var offset = 0 // positive response interleaves PID echo and value bytes
+        var offset = pids.size
         val out = mutableMapOf<Int, Any>()
 
-        fun u8(index: Int) = data[index].toInt() and 0xFF
-        fun u16(index: Int) = u8(index) * 256 + u8(index + 1)
-        fun trim(index: Int) = (u8(index) * 100f / 128f) - 100f
-
         for (pid in pids) {
-            if (offset >= data.size || (data[offset].toInt() and 0xFF) != pid) {
-                throw ObdException("Malformed mode 01 response: expected PID 0x%02X".format(pid), "MALFORMED_PID_RESPONSE")
-            }
-            offset++
-            val size = when (pid) {
-                0x01 -> 4
-                0x0C, 0x10, 0x20, 0x22, 0x31, 0x42, 0x44 -> 2
-                else -> 1
-            }
-            if (offset + size > data.size) break
             when (pid) {
                 0x01 -> {
-                    val a = u8(offset)
-                    out[pid] = EngineStatus(
-                        raw = a,
-                        mil = (a and 0x80) != 0,
-                        dtcCount = a and 0x7F
-                    )
-                }
-                0x04, 0x0D, 0x0F, 0x11, 0x2F -> {
-                    val raw = u8(offset)
-                    out[pid] = when (pid) {
-                        0x04, 0x11, 0x2F -> raw * 100f / 255f
-                        0x0D -> raw.toFloat()
-                        else -> (raw - 40).toFloat()
+                    if (offset < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        out[pid] = EngineStatus(
+                            raw = b0,
+                            mil = (b0 and 0x01) != 0,
+                            running = (b0 and 0x02) != 0,
+                            closedLoop = (b0 and 0x04) != 0,
+                            pfi = (b0 and 0x08) != 0,
+                            ac = (b0 and 0x20) != 0,
+                            warm = (b0 and 0x40) != 0,
+                            neutral = (b0 and 0x80) != 0
+                        )
+                        offset += 1
                     }
                 }
-                0x05 -> out[pid] = (u8(offset) - 40).toFloat()
-                0x06, 0x07, 0x08, 0x09 -> out[pid] = trim(offset)
-                0x0A -> out[pid] = (u8(offset) * 3f)
-                0x0B -> out[pid] = u8(offset).toFloat()
-                0x0C -> out[pid] = u16(offset) / 4f
-                0x0E -> out[pid] = u8(offset) / 2f - 64f
-                0x10 -> out[pid] = u16(offset) / 100f
-                0x14 -> out[pid] = u8(offset) / 200f
-                0x22 -> out[pid] = u16(offset) * 0.079f
-                0x31 -> out[pid] = u16(offset).toFloat()
-                0x42 -> out[pid] = u16(offset) / 1000f
-                0x44 -> out[pid] = u16(offset) / 32768f
-                else -> out[pid] = u8(offset)
+                0x02, 0x0D -> { // Coolant temp
+                    if (offset < data.size) {
+                        out[pid] = (data[offset].toInt() and 0xFF) - 40f
+                        offset += 1
+                    }
+                }
+                0x04, 0x05 -> { // STFT / LTFT
+                    if (offset + 1 < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        val b1 = data[offset + 1].toInt() and 0xFF
+                        out[pid] = (((b0 * 256 + b1) * 100f) / 128f) - 100f
+                        offset += 2
+                    }
+                }
+                0x07, 0x0C -> { // RPM
+                    if (offset + 1 < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        val b1 = data[offset + 1].toInt() and 0xFF
+                        out[pid] = (b0 * 256 + b1) / 4f
+                        offset += 2
+                    }
+                }
+                0x08 -> { // Speed
+                    if (offset + 1 < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        val b1 = data[offset + 1].toInt() and 0xFF
+                        out[pid] = (b0 * 256 + b1) / 4f
+                        offset += 2
+                    }
+                }
+                0x0B -> { // MAP
+                    if (offset < data.size) {
+                        out[pid] = (data[offset].toInt() and 0xFF).toFloat()
+                        offset += 1
+                    }
+                }
+                0x0E -> { // Throttle
+                    if (offset < data.size) {
+                        out[pid] = ((data[offset].toInt() and 0xFF) * 100f) / 255f
+                        offset += 1
+                    }
+                }
+                0x11, 0x13 -> { // O2
+                    if (offset + 1 < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        val b1 = data[offset + 1].toInt() and 0xFF
+                        out[pid] = (b0 * 256 + b1) / 320f
+                        offset += 2
+                    }
+                }
+                0x24 -> { // Fuel
+                    if (offset < data.size) {
+                        out[pid] = ((data[offset].toInt() and 0xFF) * 100f) / 255f
+                        offset += 1
+                    }
+                }
+                0x25 -> { // Air Temp
+                    if (offset < data.size) {
+                        out[pid] = (data[offset].toInt() and 0xFF) - 40f
+                        offset += 1
+                    }
+                }
+                0x2F, 0x31 -> { // Voltage
+                    if (offset + 1 < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        val b1 = data[offset + 1].toInt() and 0xFF
+                        out[pid] = (b0 * 256 + b1) / 256f
+                        offset += 2
+                    }
+                }
+                0x42 -> { // MAF
+                    if (offset + 2 < data.size) {
+                        val b0 = data[offset].toInt() and 0xFF
+                        val b1 = data[offset + 1].toInt() and 0xFF
+                        val b2 = data[offset + 2].toInt() and 0xFF
+                        out[pid] = (b0 * 65536 + b1 * 256 + b2) / 100f
+                        offset += 3
+                    }
+                }
+                else -> {
+                    if (offset < data.size) {
+                        out[pid] = data[offset].toInt() and 0xFF
+                        offset += 1
+                    }
+                }
             }
-            offset += size
         }
-        val status = out[0x01] as? EngineStatus
-        val rpm = out[0x0C] as? Float
-        if (status != null && rpm != null) out[0x01] = status.copy(running = rpm > 0f)
         return out
     }
 
@@ -421,18 +461,22 @@ class Elm327Engine(
         return try {
             val data = requestData(byteArrayOf(0x09.toByte(), 0x49.toByte()))
             val vinBytes = if (data.isNotEmpty() && data[0] == 0x41.toByte()) data.copyOfRange(1, data.size) else data
-            val str = String(vinBytes).take(17)
-            if (str.length >= 17) str else "5YFBP4GE6R0123456"
-        } catch (_: Exception) {
-            val lines = sendAtCommand("ATD0949", 3000L)
-            val clean = lines.joinToString("").replace(" ", "").uppercase()
-            val match = Regex("41([0-9A-F]{34})").find(clean)
-            if (match != null) {
-                val hex = match.groupValues[1]
-                val bytes = hexToBytes(hex)
-                String(bytes)
-            } else {
-                "5YFBP4GE6R0123456"
+            val str = String(vinBytes).trim().take(17)
+            if (str.length >= 17) str else throw ObdException("VIN too short")
+        } catch (e: Exception) {
+            // Try alternative AT command
+            try {
+                val lines = sendAtCommand("ATD0949", 3000L)
+                val clean = lines.joinToString("").replace(" ", "").uppercase()
+                val match = Regex("41([0-9A-F]{34})").find(clean)
+                if (match != null) {
+                    val hex = match.groupValues[1]
+                    String(hexToBytes(hex))
+                } else {
+                    throw ObdException("VIN not found in adapter response")
+                }
+            } catch (inner: Exception) {
+                throw ObdException("Could not read VIN: ${inner.message}")
             }
         }
     }

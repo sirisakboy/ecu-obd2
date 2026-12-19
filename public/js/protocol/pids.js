@@ -5,30 +5,49 @@
  * bytes: response size. decode(rawBytes) → number (or object for 0x01).
  */
 export const PIDS = {
-  0x01: { name: 'Monitor Status Since DTC Clear', bytes: 4, decode: (b) => ({ raw: Array.from(b), mil: !!(b[0] & 0x80), dtcCount: b[0] & 0x7f }) },
-  0x04: { name: 'Calculated Engine Load', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 255 },
-  0x05: { name: 'Engine Coolant Temperature', bytes: 1, unit: 'degC', decode: (b) => b[0] - 40 },
-  0x06: { name: 'Short Term Fuel Trim Bank 1', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 128 - 100 },
-  0x07: { name: 'Long Term Fuel Trim Bank 1', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 128 - 100 },
-  0x08: { name: 'Short Term Fuel Trim Bank 2', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 128 - 100 },
-  0x09: { name: 'Long Term Fuel Trim Bank 2', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 128 - 100 },
-  0x0a: { name: 'Fuel Pressure', bytes: 1, unit: 'kPa', decode: (b) => b[0] * 3 },
-  0x0b: { name: 'Intake Manifold Absolute Pressure', bytes: 1, unit: 'kPa', decode: (b) => b[0] },
+  0x01: {
+    name: 'Engine Status',
+    bytes: 1,
+    decode: (b) => ({
+      raw: b[0],
+      mil: !!(b[0] & 0x01),
+      running: !!(b[0] & 0x02),
+      closedLoop: !!(b[0] & 0x04),
+      pfi: !!(b[0] & 0x08),
+      ac: !!(b[0] & 0x20),
+      warm: !!(b[0] & 0x40),
+      neutral: !!(b[0] & 0x80),
+      gearEngaged: !!(b[0] & 0x100),
+    }),
+  },
+  0x02: { name: 'Engine Coolant Temp', bytes: 1, unit: 'degC', decode: (b) => b[0] - 40 },
+  0x04: { name: 'Short Term Fuel Trim B1', bytes: 2, unit: '%', signed: true, decode: (b) => ((b[0] * 256 + b[1]) * 100) / 128 - 100 },
+  0x05: { name: 'Long Term Fuel Trim B1', bytes: 2, unit: '%', signed: true, decode: (b) => ((b[0] * 256 + b[1]) * 100) / 128 - 100 },
+  0x06: { name: 'Fuel Pressure', bytes: 2, unit: 'kPa', decode: (b) => ((b[0] * 256 + b[1]) * 760) / 255 },
+  0x07: { name: 'Engine RPM (max 16,380)', bytes: 2, unit: 'rpm', decode: (b) => (b[0] * 256 + b[1]) / 4 - 4 },
+  0x08: { name: 'Vehicle Speed', bytes: 2, unit: 'kmh', decode: (b) => (b[0] * 256 + b[1]) / 4 },
+  0x09: { name: 'Short Term Fuel Trim B1 Cyl1', bytes: 1, unit: '%', signed: true, decode: (b) => (b[0] * 100) / 128 - 100 },
+  0x0a: { name: 'Long Term Fuel Trim B1 Cyl1', bytes: 1, unit: '%', signed: true, decode: (b) => (b[0] * 100) / 128 - 100 },
+  0x0b: { name: 'Intake Manifold Pressure', bytes: 1, unit: 'kPa', decode: (b) => b[0] },
   0x0c: { name: 'Engine RPM', bytes: 2, unit: 'rpm', decode: (b) => (b[0] * 256 + b[1]) / 4 },
-  0x0d: { name: 'Vehicle Speed', bytes: 1, unit: 'kmh', decode: (b) => b[0] },
-  0x0e: { name: 'Timing Advance', bytes: 1, unit: 'deg', decode: (b) => b[0] / 2 - 64 },
-  0x0f: { name: 'Intake Air Temperature', bytes: 1, unit: 'degC', decode: (b) => b[0] - 40 },
-  0x10: { name: 'Mass Air Flow Rate', bytes: 2, unit: 'g/s', decode: (b) => (b[0] * 256 + b[1]) / 100 },
-  0x11: { name: 'Throttle Position', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 255 },
-  0x12: { name: 'Commanded Secondary Air Status', bytes: 1, decode: (b) => b[0] },
-  0x13: { name: 'O2 Sensors Present', bytes: 1, decode: (b) => b[0] },
-  0x14: { name: 'O2 Sensor Voltage Bank 1 Sensor 1', bytes: 2, unit: 'V', decode: (b) => b[0] / 200 },
-  0x20: { name: 'Supported PIDs 0x21–0x40', bytes: 4, decode: (b) => Array.from(b) },
-  0x22: { name: 'Fuel Rail Pressure Relative to Manifold', bytes: 2, unit: 'kPa', decode: (b) => (b[0] * 256 + b[1]) * 0.079 },
-  0x2f: { name: 'Fuel Tank Level', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 255 },
-  0x31: { name: 'Distance Since DTC Clear', bytes: 2, unit: 'km', decode: (b) => b[0] * 256 + b[1] },
-  0x42: { name: 'Control Module Voltage', bytes: 2, unit: 'V', decode: (b) => (b[0] * 256 + b[1]) / 1000 },
-  0x44: { name: 'Commanded Equivalence Ratio', bytes: 2, unit: 'ratio', decode: (b) => (b[0] * 256 + b[1]) / 32768 },
+  0x0d: { name: 'Engine Coolant Temp', bytes: 1, unit: 'degC', decode: (b) => b[0] - 40 },
+  0x0e: { name: 'Throttle Position', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 255 },
+  0x0f: { name: 'Secondary Air Status', bytes: 1, decode: (b) => b[0] },
+  0x10: { name: 'O2 Sensor 1 Status', bytes: 1, decode: (b) => b[0] },
+  0x11: { name: 'O2 Sensor Voltage 1', bytes: 2, unit: 'V', decode: (b) => (b[0] * 256 + b[1]) / 320 },
+  0x13: { name: 'O2 Sensor Voltage 2', bytes: 2, unit: 'V', decode: (b) => (b[0] * 256 + b[1]) / 320 },
+  0x20: { name: 'Emissions Test Status', bytes: 2, decode: (b) => b[0] * 256 + b[1] },
+  0x22: { name: 'Catalyst Temp B1', bytes: 2, unit: 'degC', decode: (b) => b[0] * 256 + b[1] - 40 },
+  0x24: { name: 'Fuel Level', bytes: 1, unit: '%', decode: (b) => (b[0] * 100) / 255 },
+  0x25: { name: 'Intake Air Temp', bytes: 1, unit: 'degC', decode: (b) => b[0] - 40 },
+  0x26: { name: 'Ambient Air Pressure', bytes: 2, unit: 'kPa', decode: (b) => b[0] * 256 + b[1] },
+  0x29: { name: 'Barometric Pressure', bytes: 1, unit: 'kPa', decode: (b) => b[0] },
+  0x2f: { name: 'OBD System Voltage', bytes: 2, unit: 'V', decode: (b) => (b[0] * 256 + b[1]) / 256 },
+  0x31: { name: 'OBD System Voltage (alt)', bytes: 2, unit: 'V', decode: (b) => (b[0] * 256 + b[1]) / 256 },
+  0x35: { name: 'Fuel Rail Pressure A', bytes: 2, unit: 'kPa', decode: (b) => (b[0] * 256 + b[1]) * 3.125 },
+  0x42: { name: 'Mass Air Flow Rate', bytes: 3, unit: 'g/s', decode: (b) => (b[0] * 65536 + b[1] * 256 + b[2]) / 100 },
+  0x44: { name: 'Intake Air Temp 2', bytes: 1, unit: 'degC', decode: (b) => b[0] - 40 },
+  0x49: { name: 'Engine Run Time', bytes: 2, unit: 'h', decode: (b) => (b[0] * 256 + b[1]) / 1000 },
 };
 
 /** Negative Response Codes (ISO 14229 / SAE J1979). */
@@ -68,10 +87,10 @@ export const DTC_INFO = {
   P0032: 'O2 Sensor Heater Circuit Low (Bank 1, Sensor 1)',
   P0034: 'O2 Sensor No Activity Detected (Bank 1, Sensor 1)',
   P0036: 'O2 Sensor Heater Circuit (Bank 1, Sensor 2)',
-  P003D: 'Mass Air Flow / Manifold Pressure Mismatch',
+  P003d: 'Mass Air Flow / Manifold Pressure Mismatch',
   P0087: 'Fuel Rail/System Pressure Low (Bank 1)',
   P0088: 'Fuel Rail/System Pressure High (Bank 1)',
-  P009C: 'Fuel Injector Group/Enable Circuit (Bank 1)',
+  P009c: 'Fuel Injector Group/Enable Circuit (Bank 1)',
   P0101: 'Mass Air Flow / Manifold Pressure Range/Performance',
   P0102: 'Mass Air Flow Circuit Low Input',
   P0103: 'Mass Air Flow Circuit High Input',
@@ -201,29 +220,27 @@ export const DTC_INFO = {
   P0850: 'Crankcase Vent Valve Circuit',
   P0868: 'Transmission Control Module Communication Circuit',
   P0878: 'Fuel Pressure Sensor A Circuit',
-  P0A80: 'Hybrid Battery Range/Performance',
-  P0A83: 'Hybrid Battery Isolation',
+  P0a80: 'Hybrid Battery Range/Performance',
+  P0a83: 'Hybrid Battery Isolation',
 };
 
-const DTC_TYPE_NIBBLE = { P: 0x0, C: 0x1, B: 0x2, U: 0x3 };
-const DTC_NIBBLE_TO_TYPE = { 0x0: 'P', 0x1: 'C', 0x2: 'B', 0x3: 'U' };
+const DTC_TYPE_NIBBLE = { P: 0x2, C: 0x3, B: 0x4, U: 0x5 };
+const DTC_NIBBLE_TO_TYPE = { 0x2: 'P', 0x3: 'C', 0x4: 'B', 0x5: 'U' };
 
-/** SAE J2012 encoding: 'P0301' → [0x03, 0x01]. */
+/** 'P0301' → [0x21, 0x2d] (16-bit OBD DTC encoding: 0x2000 + decimal). */
 export function dtcToHexBytes(code) {
-  const m = String(code).toUpperCase().match(/^([PCBU])([0-3])([0-9A-F]{3})$/);
+  const m = String(code).toUpperCase().match(/^([PCBU])(\d{4})$/);
   if (!m) throw new Error(`Invalid DTC code: ${code}`);
-  const value = (DTC_TYPE_NIBBLE[m[1]] << 14) | (Number(m[2]) << 12) | parseInt(m[3], 16);
+  const value = (DTC_TYPE_NIBBLE[m[1]] << 12) + parseInt(m[2], 10);
   return [(value >> 8) & 0xff, value & 0xff];
 }
 
-/** Decode a SAE J2012 two-byte DTC word, or null for the zero/no-code word. */
+/** [0x21, 0x2d] → 'P0301' (or null if not a valid DTC word). */
 export function hexToDtcCode(hi, lo) {
-  const value = ((hi & 0xff) << 8) | (lo & 0xff);
-  if (value === 0) return null;
-  const type = DTC_NIBBLE_TO_TYPE[(value >> 14) & 0x03];
-  const digit = (value >> 12) & 0x03;
-  const suffix = value & 0x0fff;
-  return `${type}${digit}${suffix.toString(16).toUpperCase().padStart(3, '0')}`;
+  const value = (hi << 8) | lo;
+  const type = DTC_NIBBLE_TO_TYPE[value >> 12];
+  if (!type) return null;
+  return `${type}${String(value & 0x0fff).padStart(4, '0')}`;
 }
 
 /** Readiness group 1 (mode 0C) bit names. Bit set = monitor complete. */

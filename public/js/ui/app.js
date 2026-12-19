@@ -8,15 +8,10 @@ import { createSerialTransport } from '../transport/serial.js';
 import { createSerialRawTransport } from '../transport/serialRaw.js';
 import { createKlineSimulator } from '../transport/klineSimulator.js';
 import { createGauge, createTile } from './gauges.js';
-import { connect as connectHondaSdk, openWebSerial } from '../../vendor/smongrot-sdk/src/browser.js';
-import { findHondaEcmProfiles, loadHondaEcmCatalog } from '../honda/ecu-id-profiles.js';
 
 const $ = (sel) => document.querySelector(sel);
-const SHOP_JOB_KEY = 'ecu-obd2-workshop-job-v1';
-const SHOP_HISTORY_KEY = 'ecu-obd2-workshop-history-v1';
-let activeShopJob = null;
 
-const LIVE_PIDS = [0x01, 0x0c, 0x0d, 0x05, 0x0f, 0x11, 0x2f, 0x10, 0x42, 0x0b, 0x14, 0x06, 0x07];
+const LIVE_PIDS = [0x01, 0x0c, 0x0d, 0x0e, 0x08, 0x24, 0x25, 0x2f, 0x0b, 0x11, 0x04, 0x05, 0x42];
 
 const state = {
   transport: null,
@@ -63,93 +58,6 @@ function toast(msg, isError = false) {
   t.className = 'toast' + (isError ? ' error' : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
-}
-
-function shopJobEvent(action, detail = {}) {
-  if (!activeShopJob) return;
-  activeShopJob.events.push({ at: new Date().toISOString(), action, ...detail });
-  try { localStorage.setItem(SHOP_JOB_KEY, JSON.stringify(activeShopJob)); } catch { toast('Could not save work-order activity on this device.', true); }
-}
-
-function renderWorkOrder() {
-  const form = $('#work-order-form');
-  const active = Boolean(activeShopJob);
-  for (const field of form.querySelectorAll('input, textarea')) field.disabled = active;
-  $('#wo-start').disabled = active;
-  $('#wo-close').disabled = !active;
-  $('#wo-export').disabled = !active;
-  $('#work-order-status').textContent = active ? 'กำลังดำเนินงาน' : 'ยังไม่มีใบงาน';
-  $('#work-order-status').className = `badge ${active ? 'ok' : 'warn'}`;
-  $('#work-order-title').textContent = active ? `ใบงาน ${activeShopJob.number}` : 'เปิดใบงานซ่อม';
-  const summary = $('#wo-summary');
-  summary.classList.toggle('hidden', !active);
-  if (active) {
-    summary.innerHTML = `<strong>${escapeHtml(activeShopJob.plate)}</strong> · ${escapeHtml(activeShopJob.vehicle)} · Technician ${escapeHtml(activeShopJob.technician)} · Opened ${new Date(activeShopJob.openedAt).toLocaleString()}`;
-  }
-  document.querySelectorAll('.workflow-step').forEach((step, index) => {
-    step.classList.toggle('active', index === (active ? 1 : 0));
-    step.classList.toggle('done', active && index === 0);
-  });
-}
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-}
-
-function downloadJobRecord() {
-  if (!activeShopJob) return;
-  const blob = new Blob([JSON.stringify({ ...activeShopJob, exportedAt: new Date().toISOString(), limitations: 'Diagnostic observations require technician interpretation; no fitment or repair outcome is inferred.' }, null, 2)], { type: 'application/json' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `${activeShopJob.number.replace(/[^a-z0-9_-]/gi, '-')}-service-record.json`;
-  link.click();
-  URL.revokeObjectURL(link.href);
-  shopJobEvent('service_record_exported');
-}
-
-function startShopJob(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  if (!form.reportValidity()) return;
-  const fields = Object.fromEntries(new FormData(form).entries());
-  const number = fields.number.trim() || `RO-${new Date().toISOString().slice(2, 10).replaceAll('-', '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-  activeShopJob = {
-    number, technician: fields.technician.trim(), customer: fields.customer.trim(),
-    plate: fields.plate.trim(), vehicle: fields.vehicle.trim(), year: fields.year.trim(),
-    odometer: fields.odometer.trim(), concern: fields.concern.trim(),
-    openedAt: new Date().toISOString(), status: 'open', events: [],
-  };
-  try { localStorage.setItem(SHOP_JOB_KEY, JSON.stringify(activeShopJob)); }
-  catch { activeShopJob = null; toast('Unable to save this job locally; check browser storage and try again.', true); return; }
-  shopJobEvent('work_order_opened');
-  renderWorkOrder();
-  toast(`Work order ${number} opened`);
-}
-
-function closeShopJob() {
-  if (!activeShopJob || state.connected || bike.connected || hondaSdkState.session) {
-    toast('Disconnect all diagnostic sessions before closing the repair order.', true);
-    return;
-  }
-  if (!confirm(`ปิดใบงาน ${activeShopJob.number} และเก็บไว้ในประวัติบนอุปกรณ์นี้หรือไม่?`)) return;
-  const closed = { ...activeShopJob, status: 'closed', closedAt: new Date().toISOString() };
-  try {
-    const history = JSON.parse(localStorage.getItem(SHOP_HISTORY_KEY) || '[]');
-    localStorage.setItem(SHOP_HISTORY_KEY, JSON.stringify([...history, closed].slice(-50)));
-    localStorage.removeItem(SHOP_JOB_KEY);
-  } catch { toast('Could not archive the work order. It remains open.', true); return; }
-  activeShopJob = null;
-  $('#work-order-form').reset();
-  renderWorkOrder();
-  toast('Work order closed and archived on this device');
-}
-
-function requireActiveShopJob() {
-  if (activeShopJob) return true;
-  toast('Open a repair order and identify the motorcycle before connecting.', true);
-  $('#work-order-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  $('#wo-plate').focus();
-  return false;
 }
 
 function fmtSize(n) {
@@ -233,23 +141,24 @@ function resetGauges() {
 
 function render() {
   const l = state.latest;
-  if (l[0x01]) state.mil = l[0x01].mil || state.dtcs.length > 0;
-  if (l[0x0c] != null) {
-    state.engineRunning = l[0x0c] > 0;
-    gauges.rpm.set(l[0x0c]);
+  if (l[0x01]) {
+    state.engineRunning = l[0x01].running;
+    state.closedLoop = l[0x01].closedLoop;
+    state.mil = l[0x01].mil || state.dtcs.length > 0;
     updateBadges();
   }
-  if (l[0x05] != null) gauges.coolant.set(disp.temp(l[0x05]));
-  if (l[0x0d] != null) gauges.speed.set(disp.speed(l[0x0d]));
-  if (l[0x2f] != null) gauges.fuel.set(l[0x2f]);
-  if (l[0x11] != null) tiles.throttle.set(l[0x11]);
-  if (l[0x0f] != null) tiles.airtemp.set(disp.temp(l[0x0f]));
-  if (l[0x10] != null) tiles.maf.set(l[0x10]);
-  if (l[0x42] != null) tiles.voltage.set(l[0x42]);
+  if (l[0x0c] != null) gauges.rpm.set(l[0x0c]);
+  if (l[0x0d] != null) gauges.coolant.set(disp.temp(l[0x0d]));
+  if (l[0x08] != null) gauges.speed.set(disp.speed(l[0x08]));
+  if (l[0x24] != null) gauges.fuel.set(l[0x24]);
+  if (l[0x0e] != null) tiles.throttle.set(l[0x0e]);
+  if (l[0x25] != null) tiles.airtemp.set(disp.temp(l[0x25]));
+  if (l[0x42] != null) tiles.maf.set(l[0x42]);
+  if (l[0x2f] != null) tiles.voltage.set(l[0x2f]);
   if (l[0x0b] != null) tiles.map.set(l[0x0b]);
-  if (l[0x14] != null) tiles.o2.set(l[0x14]);
-  if (l[0x06] != null) tiles.trimst.set(l[0x06]);
-  if (l[0x07] != null) tiles.trimlt.set(l[0x07]);
+  if (l[0x11] != null) tiles.o2.set(l[0x11]);
+  if (l[0x04] != null) tiles.trimst.set(l[0x04]);
+  if (l[0x05] != null) tiles.trimlt.set(l[0x05]);
 }
 
 function updateBadges() {
@@ -348,7 +257,6 @@ async function readDTCs() {
   logLine('Reading DTCs (mode 03)…', 'info');
   try {
     state.dtcs = await state.obd.readDTCs();
-    shopJobEvent('obd_dtcs_read', { codes: [...state.dtcs] });
     renderDTCs();
     // readiness (best effort)
     try {
@@ -432,7 +340,6 @@ async function clearDTCs() {
 // ------------------------------------------------------------------ connect
 
 async function connect() {
-  if (state.device !== 'sim' && !requireActiveShopJob()) return;
   if (state.busy) return;
   state.busy = true;
   const btn = $('#connect-btn');
@@ -510,7 +417,6 @@ async function connect() {
     startPolling();
     if (device === 'sim') $('#sim-panel').classList.remove('hidden');
     logLine('Connected. Live data polling started.', 'info', 'ok');
-    shopJobEvent('obd_adapter_connected', { protocol: state.protocolName, adapter: device });
   } catch (e) {
     logLine(`Connect failed: ${e.message}`, 'info', 'error');
     toast(`Connect failed: ${e.message}`, true);
@@ -568,143 +474,6 @@ async function disconnect() {
 // ===================================================== Bike ECU (Honda K-line)
 
 const bike = { ecu: null, transport: null, connected: false, sim: null, busy: false };
-const hondaSdkState = { session: null, abort: null, liveTask: null, profile: null, busy: false };
-
-function startHondaSdkLive(session, profile = hondaSdkState.profile) {
-  if (!session || hondaSdkState.liveTask) return;
-  const controller = new AbortController();
-  hondaSdkState.abort = controller;
-  const task = (async () => {
-    try {
-      for await (const frame of session.live({ profile, signal: controller.signal })) {
-        const panel = $('#honda-sdk-live');
-        panel.replaceChildren();
-        for (const [key, field] of Object.entries(frame.fields || {})) {
-          const tile = document.createElement('div');
-          tile.className = 'table-item';
-          const label = document.createElement('strong');
-          label.textContent = key;
-          const value = document.createElement('span');
-          value.textContent = field?.status === 'ok' && field.value != null ? String(field.value) : '—';
-          tile.append(label, value);
-          panel.append(tile);
-        }
-      }
-    } catch (err) {
-      if (!controller.signal.aborted) $('#honda-sdk-status').textContent = `Live data stopped: ${err.message}`;
-    } finally {
-      if (hondaSdkState.liveTask === task) {
-        hondaSdkState.liveTask = null;
-        hondaSdkState.abort = null;
-      }
-    }
-  })();
-  hondaSdkState.liveTask = task;
-}
-
-async function stopHondaSdkLive() {
-  const task = hondaSdkState.liveTask;
-  hondaSdkState.abort?.abort();
-  if (task) await task;
-  hondaSdkState.liveTask = null;
-  hondaSdkState.abort = null;
-}
-
-async function connectHondaSdkSession() {
-  if (!hondaSdkState.session && !requireActiveShopJob()) return;
-  if (hondaSdkState.busy) return;
-  hondaSdkState.busy = true;
-  const button = $('#honda-sdk-connect');
-  button.disabled = true;
-  let pendingTransport = null;
-  try {
-    if (hondaSdkState.session) {
-      const closingSession = hondaSdkState.session;
-      await stopHondaSdkLive();
-      hondaSdkState.session = null;
-      hondaSdkState.profile = null;
-      try {
-        await closingSession.close();
-      } finally {
-        button.textContent = 'Connect USB K-Line';
-        $('#honda-sdk-faults').disabled = true;
-        $('#honda-sdk-live').replaceChildren();
-        $('#honda-sdk-fault-list').textContent = '';
-      }
-      $('#honda-sdk-status').textContent = 'Disconnected';
-      return;
-    }
-    if (!navigator.serial) throw new Error('Web Serial requires Chrome/Edge on HTTPS or localhost.');
-    $('#honda-sdk-status').textContent = 'Select a compatible USB K-Line cable…';
-    const port = await navigator.serial.requestPort();
-    pendingTransport = await openWebSerial(port);
-    const session = await connectHondaSdk(pendingTransport);
-    pendingTransport = null; // Session owns the transport from here.
-    hondaSdkState.session = session;
-    const identity = await session.identify();
-    const detected = await session.detect();
-    hondaSdkState.profile = detected?.profile || null;
-    let catalogText = '';
-    try {
-      const catalog = await loadHondaEcmCatalog();
-      const matches = findHondaEcmProfiles(identity.ecmId, catalog);
-      const mcuTypes = [...new Set(matches.map((p) => p.mcuType).filter(Boolean))];
-      catalogText = matches.length
-        ? ` · ECU ID profile: ${mcuTypes.length ? mcuTypes.join(', ') : 'hardware data'} (${matches.length} source record${matches.length === 1 ? '' : 's'})`
-        : ' · no exact ECU ID catalog match';
-    } catch {
-      catalogText = ' · ECU ID catalog unavailable';
-    }
-    $('#honda-sdk-status').textContent = `Connected · ECM ${identity.ecmId || 'ID unavailable'}${detected?.profile ? ` · live ${detected.profile}` : ' · live profile unsupported'}${catalogText}`;
-    shopJobEvent('honda_kline_session_connected', { ecmId: identity.ecmId || null, detectedProfile: detected?.profile || null });
-    $('#honda-sdk-faults').disabled = false;
-    button.textContent = 'Disconnect SDK';
-    if (detected?.profile) startHondaSdkLive(session, detected.profile);
-  } catch (err) {
-    $('#honda-sdk-status').textContent = `Connection failed: ${err.message}`;
-    if (pendingTransport) {
-      try { await pendingTransport.close(); } catch { /* no-op */ }
-    }
-    if (hondaSdkState.session) {
-      const failedSession = hondaSdkState.session;
-      hondaSdkState.session = null;
-      hondaSdkState.profile = null;
-      try { await stopHondaSdkLive(); } catch { /* no-op */ }
-      try { await failedSession.close(); } catch { /* no-op */ }
-      button.textContent = 'Connect USB K-Line';
-      $('#honda-sdk-faults').disabled = true;
-    }
-  } finally {
-    hondaSdkState.busy = false;
-    button.disabled = false;
-  }
-}
-
-async function readHondaSdkFaults() {
-  const session = hondaSdkState.session;
-  if (!session) return;
-  const button = $('#honda-sdk-faults');
-  const connectButton = $('#honda-sdk-connect');
-  button.disabled = true;
-  connectButton.disabled = true;
-  try {
-    await stopHondaSdkLive();
-    const result = await session.dtc.read();
-    shopJobEvent('honda_sdk_faults_read', { outcome: result.outcome, codes: (result.codes || []).map((x) => x.label || String(x)) });
-    const list = $('#honda-sdk-fault-list');
-    if (result.outcome === 'faults') {
-      list.textContent = result.codes.map((x) => `${x.label}: ${x.meaning}`).join(' · ');
-    } else {
-      list.textContent = `Result: ${result.outcome}${result.beta ? ' (beta)' : ''}`;
-    }
-  } catch (err) {
-    $('#honda-sdk-fault-list').textContent = `Could not read codes: ${err.message}`;
-  } finally {
-    if (hondaSdkState.session === session && hondaSdkState.profile) startHondaSdkLive(session, hondaSdkState.profile);
-    button.disabled = !hondaSdkState.session;
-    connectButton.disabled = false;
-  }
-}
 
 function bikeLog(msg, dir = 'info', kind = null) {
   logLine(`[K-line] ${msg}`, dir, kind);
@@ -728,7 +497,6 @@ function bikeStateBadge(s) {
 }
 
 async function bikeConnect() {
-  if ($('#bike-device').value !== 'sim' && !requireActiveShopJob()) return;
   if (bike.busy) return;
   bike.busy = true;
   try {
@@ -752,7 +520,6 @@ async function bikeConnect() {
     setBikeUI(true);
     $('#bike-sim-panel').classList.toggle('hidden', device !== 'sim');
     bikeLog('K-line connected');
-    shopJobEvent('legacy_honda_kline_connected', { transport: device });
     await bikeDetectState();
   } catch (e) {
     bikeLog(`connect failed: ${e.message}`, 'info', 'error');
@@ -823,7 +590,6 @@ async function bikeReadFaults() {
   bikeLog('reading faults (74 current / 73 past)…', 'info');
   const f = await bike.ecu.getFaults();
   renderBikeFaults(f);
-  shopJobEvent('honda_faults_read', { current: f.current.map((x) => x.code), past: f.past.map((x) => x.code) });
   bikeLog(`faults: ${f.current.length} current, ${f.past.length} past`, 'info');
 }
 
@@ -977,25 +743,6 @@ async function bikeFlash(kind) {
 // -------------------------------------------------------------------- wiring
 
 async function wire() {
-  try {
-    const saved = localStorage.getItem(SHOP_JOB_KEY);
-    if (saved) {
-      const candidate = JSON.parse(saved);
-      if (candidate?.status === 'open' && candidate.number && candidate.events && Array.isArray(candidate.events)) activeShopJob = candidate;
-    }
-  } catch { toast('Saved work order could not be restored from this browser.', true); }
-  if (activeShopJob) {
-    for (const [key, value] of Object.entries({
-      number: activeShopJob.number, technician: activeShopJob.technician, customer: activeShopJob.customer,
-      plate: activeShopJob.plate, vehicle: activeShopJob.vehicle, year: activeShopJob.year,
-      odometer: activeShopJob.odometer, concern: activeShopJob.concern,
-    })) $(`#wo-${key}`).value = value || '';
-  }
-  renderWorkOrder();
-  $('#work-order-form').addEventListener('submit', startShopJob);
-  $('#wo-close').addEventListener('click', closeShopJob);
-  $('#wo-export').addEventListener('click', downloadJobRecord);
-
   const deviceSel = $('#device');
   deviceSel.addEventListener('change', () => {
     state.device = deviceSel.value;
@@ -1076,10 +823,6 @@ async function wire() {
       toast(`Clear failed: ${e.message}`, true);
     }
   });
-
-  // ---- Honda K-Line SDK (read-only; independent of legacy tools)
-  $('#honda-sdk-connect').addEventListener('click', connectHondaSdkSession);
-  $('#honda-sdk-faults').addEventListener('click', readHondaSdkFaults);
 
   // ---- Bike ECU (Honda K-line)
   $('#bike-connect').addEventListener('click', () => (bike.connected ? bikeDisconnect() : bikeConnect()));

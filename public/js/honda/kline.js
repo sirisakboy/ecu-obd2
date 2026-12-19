@@ -308,37 +308,31 @@ export class HondaECU {
   }
 
   // ------------------------------------------------- flash / recovery (7x)
-  async _requiredFlashCommand(mtype, data, label, opts = {}) {
-    const response = await this.sendCommand(mtype, data, opts);
-    if (!response) throw new Error(`ECU did not acknowledge flash command: ${label}`);
-    return response;
-  }
-
   async initRecover() {
-    await this._requiredFlashCommand([0x7b], [0x00, 0x01, 0x01], 'recovery 1', { delay: 500 });
-    await this._requiredFlashCommand([0x7b], [0x00, 0x01, 0x02], 'recovery 2', { delay: 500 });
-    await this._requiredFlashCommand([0x7b], [0x00, 0x01, 0x03], 'recovery 3', { delay: 500 });
-    await this._requiredFlashCommand([0x7b], [0x00, 0x02, 0x76, 0x03, 0x17], 'recovery auth', { delay: 500 });
-    await this._requiredFlashCommand([0x7b], [0x00, 0x03, 0x75, 0x05, 0x13], 'recovery finalize', { delay: 500 });
+    await this.sendCommand([0x7b], [0x00, 0x01, 0x01], { delay: 500 });
+    await this.sendCommand([0x7b], [0x00, 0x01, 0x02], { delay: 500 });
+    await this.sendCommand([0x7b], [0x00, 0x01, 0x03], { delay: 500 });
+    await this.sendCommand([0x7b], [0x00, 0x02, 0x76, 0x03, 0x17], { delay: 500 });
+    await this.sendCommand([0x7b], [0x00, 0x03, 0x75, 0x05, 0x13], { delay: 500 });
     return true;
   }
 
   async initWrite() {
-    await this._requiredFlashCommand([0x7d], [0x01, 0x01, 0x01], 'write init 1', { delay: 500 });
-    await this._requiredFlashCommand([0x7d], [0x01, 0x01, 0x02], 'write init 2', { delay: 500 });
-    await this._requiredFlashCommand([0x7d], [0x01, 0x01, 0x03], 'write init 3', { delay: 500 });
-    await this._requiredFlashCommand([0x7d], [0x01, 0x02, 0x50, 0x47, 0x4d], 'write init PGM', { delay: 500 });
-    await this._requiredFlashCommand([0x7d], [0x01, 0x03, 0x2d, 0x46, 0x49], 'write init FI', { delay: 500 });
+    await this.sendCommand([0x7d], [0x01, 0x01, 0x01], { delay: 500 });
+    await this.sendCommand([0x7d], [0x01, 0x01, 0x02], { delay: 500 });
+    await this.sendCommand([0x7d], [0x01, 0x01, 0x03], { delay: 500 });
+    await this.sendCommand([0x7d], [0x01, 0x02, 0x50, 0x47, 0x4d], { delay: 500 });
+    await this.sendCommand([0x7d], [0x01, 0x03, 0x2d, 0x46, 0x49], { delay: 500 });
     return true;
   }
 
   async erase() {
-    await this._requiredFlashCommand([0x7e], [0x01, 0x02], 'erase setup', { delay: 500 });
-    await this._requiredFlashCommand([0x7e], [0x01, 0x03, 0x00, 0x00], 'erase range', { delay: 500 });
-    await this._requiredFlashCommand([0x7e], [0x01, 0x0b, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff], 'erase fill', { delay: 500 });
-    await this._requiredFlashCommand([0x7e], [0x01, 0x0e, 0x01, 0x90], 'erase timing', { delay: 500 });
-    await this._requiredFlashCommand([0x7e], [0x01, 0x01, 0x01], 'erase start', { delay: 500 });
-    await this._requiredFlashCommand([0x7e], [0x01, 0x04, 0xff], 'erase confirm', { delay: 500 });
+    await this.sendCommand([0x7e], [0x01, 0x02], { delay: 500 });
+    await this.sendCommand([0x7e], [0x01, 0x03, 0x00, 0x00], { delay: 500 });
+    await this.sendCommand([0x7e], [0x01, 0x0b, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff], { delay: 500 });
+    await this.sendCommand([0x7e], [0x01, 0x0e, 0x01, 0x90], { delay: 500 });
+    await this.sendCommand([0x7e], [0x01, 0x01, 0x01], { delay: 500 });
+    await this.sendCommand([0x7e], [0x01, 0x04, 0xff], { delay: 500 });
     return true;
   }
 
