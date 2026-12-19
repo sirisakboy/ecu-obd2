@@ -26,7 +26,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.sirisakboy.ecuobd2.diagnostic.AppLanguage
 import com.sirisakboy.ecuobd2.diagnostic.SensorHealth
+import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.ui.MainViewModel
 import com.sirisakboy.ecuobd2.ui.components.BluetoothDeviceSheet
 import com.sirisakboy.ecuobd2.ui.screens.DtcScreen
@@ -38,13 +40,16 @@ import com.sirisakboy.ecuobd2.ui.theme.*
 enum class AppDestination(
     val route: String,
     val titleTh: String,
+    val titleEn: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    DYNO("dyno", "ไดโน่", Icons.Filled.Speed, Icons.Outlined.Speed),
-    SENSORS("sensors", "เซ็นเซอร์", Icons.Filled.Sensors, Icons.Outlined.Sensors),
-    DTC("dtc", "โค้ดปัญหา", Icons.Filled.BuildCircle, Icons.Outlined.BuildCircle),
-    SERIAL("serial", "ซีเรียล", Icons.Filled.Terminal, Icons.Outlined.Terminal)
+    DYNO("dyno", "ไดโน่", "Dyno", Icons.Filled.Speed, Icons.Outlined.Speed),
+    SENSORS("sensors", "เซ็นเซอร์", "Sensors", Icons.Filled.Sensors, Icons.Outlined.Sensors),
+    DTC("dtc", "โค้ดปัญหา", "DTC", Icons.Filled.BuildCircle, Icons.Outlined.BuildCircle),
+    SERIAL("serial", "ซีเรียล", "Serial", Icons.Filled.Terminal, Icons.Outlined.Terminal);
+
+    fun title(lang: AppLanguage): String = tr(lang, titleTh, titleEn)
 }
 
 class MainActivity : ComponentActivity() {
@@ -60,7 +65,12 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 var currentScreen by remember { mutableStateOf(AppDestination.DYNO) }
                 val ui by viewModel.uiState.collectAsState()
+                val lang = ui.language
                 val toastMessage by viewModel.toastMessage.collectAsState()
+
+                LaunchedEffect(Unit) {
+                    viewModel.loadLanguagePreference(context)
+                }
 
                 val hasSensorIssue = remember(ui.sensorReports) {
                     ui.sensorReports.any { it.status == SensorHealth.FAULT || it.status == SensorHealth.DEGRADED }
@@ -102,13 +112,13 @@ class MainActivity : ComponentActivity() {
                                         icon = {
                                             NavIconWithDot(
                                                 icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                label = dest.titleTh,
+                                                label = dest.title(lang),
                                                 showDot = dest == AppDestination.SENSORS && hasSensorIssue
                                             )
                                         },
                                         label = {
                                             Text(
-                                                text = dest.titleTh,
+                                                text = dest.title(lang),
                                                 style = MaterialTheme.typography.labelSmall
                                             )
                                         },
@@ -138,13 +148,49 @@ class MainActivity : ComponentActivity() {
                                                 color = MbText
                                             )
                                             Text(
-                                                text = "ไดโน่เทส • เช็กเซ็นเซอร์ไม่ต้องถอดชุดสี",
+                                                text = tr(
+                                                    lang,
+                                                    "ไดโน่เทส • เช็กเซ็นเซอร์ไม่ต้องถอดชุดสี",
+                                                    "Dyno Test • Fairing-safe sensor checks"
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MbTextMuted
+                                                color = MbTextMuted,
+                                                maxLines = 1
                                             )
                                         }
                                     },
                                     actions = {
+                                        // Thai / EN diagnostic language toggle
+                                        Surface(
+                                            color = MbLavender.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(1.dp, MbLavenderSoft.copy(alpha = 0.4f)),
+                                            modifier = Modifier
+                                                .padding(end = 6.dp)
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable { viewModel.toggleLanguage(context) }
+                                                .testTag("topbar_lang_toggle")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Translate,
+                                                    contentDescription = tr(lang, "สลับภาษา ไทย/อังกฤษ", "Toggle Thai/English language"),
+                                                    tint = MbLavenderSoft,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Text(
+                                                    text = lang.shortLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MbLavenderSoft
+                                                )
+                                            }
+                                        }
+
                                         val pillColor = when {
                                             ui.isConnected -> MbMint
                                             ui.isConnecting -> MbAmber
@@ -155,7 +201,7 @@ class MainActivity : ComponentActivity() {
                                             shape = RoundedCornerShape(999.dp),
                                             border = BorderStroke(1.dp, pillColor.copy(alpha = 0.38f)),
                                             modifier = Modifier
-                                                .padding(end = 12.dp)
+                                                .padding(end = 10.dp)
                                                 .heightIn(min = 48.dp)
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .clickable {
@@ -168,21 +214,21 @@ class MainActivity : ComponentActivity() {
                                                 .testTag("topbar_bt_chip")
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = if (ui.isConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
-                                                    contentDescription = "สถานะ Bluetooth SPP",
+                                                    contentDescription = tr(lang, "สถานะ Bluetooth SPP", "Bluetooth SPP status"),
                                                     tint = pillColor,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
                                                     text = when {
                                                         ui.isConnected -> "BT OK"
-                                                        ui.isConnecting -> "ต่อ..."
-                                                        else -> "ต่อ BT"
+                                                        ui.isConnecting -> "..."
+                                                        else -> tr(lang, "ต่อ BT", "BT")
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = pillColor
@@ -211,13 +257,13 @@ class MainActivity : ComponentActivity() {
                                                 icon = {
                                                     NavIconWithDot(
                                                         icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                        label = dest.titleTh,
+                                                        label = dest.title(lang),
                                                         showDot = dest == AppDestination.SENSORS && hasSensorIssue
                                                     )
                                                 },
                                                 label = {
                                                     Text(
-                                                        text = dest.titleTh,
+                                                        text = dest.title(lang),
                                                         style = MaterialTheme.typography.labelSmall
                                                     )
                                                 },

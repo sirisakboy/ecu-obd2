@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.sirisakboy.ecuobd2.diagnostic.SensorHealth
 import com.sirisakboy.ecuobd2.diagnostic.VehicleCatalog
 import com.sirisakboy.ecuobd2.diagnostic.VehicleCategory
+import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.ui.MainViewModel
 import com.sirisakboy.ecuobd2.ui.components.*
 import com.sirisakboy.ecuobd2.ui.theme.*
@@ -41,6 +42,7 @@ fun DynoScreen(
     val ebike by viewModel.ebikeState.collectAsState()
     val isMoto = ui.category == VehicleCategory.MOTO_ASIAN
     val isMetric = ui.unit == "metric"
+    val lang = ui.language
 
     val faultCount = ui.sensorReports.count { it.status == SensorHealth.FAULT }
     val degradedCount = ui.sensorReports.count { it.status == SensorHealth.DEGRADED }
@@ -64,9 +66,9 @@ fun DynoScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         CalmStatusPill(
                             label = when {
-                                ui.isConnected -> "เชื่อมต่อ BT SPP แล้ว"
-                                ui.isConnecting -> "กำลังเชื่อมต่อ..."
-                                else -> "รอเชื่อมต่อ Bluetooth"
+                                ui.isConnected -> tr(lang, "เชื่อมต่อ BT SPP แล้ว", "BT SPP Connected")
+                                ui.isConnecting -> tr(lang, "กำลังเชื่อมต่อ...", "Connecting...")
+                                else -> tr(lang, "รอเชื่อมต่อ Bluetooth", "Ready to Connect BT")
                             },
                             color = when {
                                 ui.isConnected -> MbMint
@@ -86,7 +88,7 @@ fun DynoScreen(
                             color = MbText
                         )
                         Text(
-                            text = ui.connectedDevice?.address ?: ui.selectedProfile.fullNameTh,
+                            text = ui.connectedDevice?.address ?: ui.selectedProfile.fullName(lang),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextMuted
                         )
@@ -103,16 +105,20 @@ fun DynoScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.PowerSettingsNew,
-                                contentDescription = "ตัดการเชื่อมต่อ",
+                                contentDescription = tr(lang, "ตัดการเชื่อมต่อ", "Disconnect"),
                                 tint = MbPeach,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("ตัดสาย", color = MbPeach, style = MaterialTheme.typography.labelLarge)
+                            Text(tr(lang, "ตัดสาย", "Disconnect"), color = MbPeach, style = MaterialTheme.typography.labelLarge)
                         }
                     } else {
                         CalmPrimaryButton(
-                            text = if (ui.isConnecting) "กำลังต่อ..." else "เชื่อมต่อ BT",
+                            text = if (ui.isConnecting) {
+                                tr(lang, "กำลังต่อ...", "Connecting...")
+                            } else {
+                                tr(lang, "เชื่อมต่อ BT", "Connect BT")
+                            },
                             icon = Icons.Default.Bluetooth,
                             enabled = !ui.isConnecting,
                             onClick = { viewModel.openDeviceSheet(context) },
@@ -155,12 +161,12 @@ fun DynoScreen(
                             ) {
                                 Icon(
                                     imageVector = if (cat == VehicleCategory.MOTO_ASIAN) Icons.Default.TwoWheeler else Icons.Default.ElectricBolt,
-                                    contentDescription = cat.labelTh,
+                                    contentDescription = cat.label(lang),
                                     tint = if (selected) MbLavenderSoft else MbTextMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = cat.labelTh,
+                                    text = cat.label(lang),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (selected) MbText else MbTextMuted,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
@@ -220,12 +226,16 @@ fun DynoScreen(
                 ) {
                     Column {
                         Text(
-                            text = "กราฟไดโน่เทส (Live Dyno)",
+                            text = tr(lang, "กราฟไดโน่เทส (Live Dyno)", "Live Dyno Graph"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MbText
                         )
                         Text(
-                            text = if (isMoto) "เทียบรอบเครื่องกับกำลังโหลดสด" else "กำลังขับจริงจาก V × A (kW)",
+                            text = if (isMoto) {
+                                tr(lang, "เทียบรอบเครื่องกับกำลังโหลดสด", "Live RPM vs relative load curve")
+                            } else {
+                                tr(lang, "กำลังขับจริงจาก V × A (kW)", "Real power from V × A (kW)")
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MbTextMuted
                         )
@@ -237,7 +247,11 @@ fun DynoScreen(
                         ) {
                             Icon(
                                 imageVector = if (ui.isRecordingDyno) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
-                                contentDescription = if (ui.isRecordingDyno) "พักบันทึกกราฟ" else "บันทึกกราฟต่อ",
+                                contentDescription = if (ui.isRecordingDyno) {
+                                    tr(lang, "พักบันทึกกราฟ", "Pause dyno trace")
+                                } else {
+                                    tr(lang, "บันทึกกราฟต่อ", "Resume dyno trace")
+                                },
                                 tint = if (ui.isRecordingDyno) MbMint else MbTextMuted
                             )
                         }
@@ -247,7 +261,7 @@ fun DynoScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.RestartAlt,
-                                contentDescription = "ล้างกราฟไดโน่",
+                                contentDescription = tr(lang, "ล้างกราฟไดโน่", "Clear dyno trace"),
                                 tint = MbTextMuted
                             )
                         }
@@ -261,7 +275,7 @@ fun DynoScreen(
                     maxRpm = ui.selectedProfile.maxRpm,
                     maxPower = if (isMoto) 18f else 6f,
                     isConnected = ui.isConnected,
-                    powerLabel = if (isMoto) "ดัชนีกำลัง" else "กำลัง kW",
+                    powerLabel = if (isMoto) tr(lang, "ดัชนีกำลัง", "Load index") else tr(lang, "กำลัง kW", "Power kW"),
                     onConnectPrompt = { viewModel.openDeviceSheet(context) }
                 )
 
@@ -312,7 +326,7 @@ fun DynoScreen(
                     if (ebike.hasReceivedData) ebike.rpm else null
                 }
                 CalmArcGauge(
-                    title = "รอบเครื่อง / มอเตอร์",
+                    title = tr(lang, "รอบเครื่อง / มอเตอร์", "Engine / Motor RPM"),
                     value = rpmVal,
                     unit = "RPM",
                     min = 0f,
@@ -329,7 +343,7 @@ fun DynoScreen(
                         if (isMetric) obd.speedKmh else obd.speedKmh * 0.621371f
                     } else null
                     CalmArcGauge(
-                        title = "ความเร็วล้อ",
+                        title = tr(lang, "ความเร็วล้อ", "Wheel Speed"),
                         value = speedVal,
                         unit = if (isMetric) "km/h" else "mph",
                         min = 0f,
@@ -343,7 +357,7 @@ fun DynoScreen(
                 } else {
                     val nom = ui.selectedProfile.nominalVoltage
                     CalmArcGauge(
-                        title = "แรงดันแบตแพ็ก",
+                        title = tr(lang, "แรงดันแบตแพ็ก", "Pack Voltage"),
                         value = if (ebike.hasReceivedData) ebike.packVoltage else null,
                         unit = "V",
                         min = nom * 0.65f,
@@ -379,17 +393,37 @@ fun DynoScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "สรุปสุขภาพเซ็นเซอร์ (ไม่ต้องถอดชุดสี)",
+                            text = tr(
+                                lang,
+                                "สรุปสุขภาพเซ็นเซอร์ (ไม่ต้องถอดชุดสี)",
+                                "Sensor Health (Fairing-safe)"
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             color = MbText
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = when {
-                                faultCount > 0 -> "พบ $faultCount ตัวเสียหาย • $degradedCount เสื่อมสภาพ"
-                                degradedCount > 0 -> "พบ $degradedCount ตัวเริ่มเสื่อมสภาพ แตะเพื่อดูวิธีเช็ก"
-                                normalCount > 0 -> "ปกติทั้งหมด $normalCount ตัว จากข้อมูลสด"
-                                else -> "แตะเพื่อดูรายการเซ็นเซอร์และวิธีตรวจแบบไม่รื้อแฟริ่ง"
+                                faultCount > 0 -> tr(
+                                    lang,
+                                    "พบ $faultCount ตัวเสียหาย • $degradedCount เสื่อมสภาพ",
+                                    "$faultCount fault • $degradedCount degraded"
+                                )
+                                degradedCount > 0 -> tr(
+                                    lang,
+                                    "พบ $degradedCount ตัวเริ่มเสื่อมสภาพ แตะเพื่อดูวิธีเช็ก",
+                                    "$degradedCount degraded — tap for check hints"
+                                )
+                                normalCount > 0 -> tr(
+                                    lang,
+                                    "ปกติทั้งหมด $normalCount ตัว จากข้อมูลสด",
+                                    "All $normalCount active sensors normal"
+                                )
+                                else -> tr(
+                                    lang,
+                                    "แตะเพื่อดูรายการเซ็นเซอร์และวิธีตรวจแบบไม่รื้อแฟริ่ง",
+                                    "Tap to inspect sensors & fairing-safe check tips"
+                                )
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = when {
@@ -402,7 +436,7 @@ fun DynoScreen(
                     }
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "เปิดหน้าเซ็นเซอร์",
+                        contentDescription = tr(lang, "เปิดหน้าเซ็นเซอร์", "Open Sensors tab"),
                         tint = MbLavenderSoft
                     )
                 }
@@ -417,7 +451,7 @@ fun DynoScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "ค่าสดจากระบบ (Live Data)",
+                    text = tr(lang, "ค่าสดจากระบบ (Live Data)", "Live Data"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MbText
                 )
@@ -441,7 +475,7 @@ fun DynoScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CalmMetricTile(
-                            labelTh = "คันเร่ง (TPS)",
+                            labelTh = tr(lang, "คันเร่ง (TPS)", "Throttle (TPS)"),
                             valueText = if (obd.hasReceivedData) "%.1f".format(obd.throttlePct) else "--",
                             unit = "%",
                             icon = Icons.Default.Speed,
@@ -449,7 +483,7 @@ fun DynoScreen(
                             modifier = Modifier.weight(1f)
                         )
                         CalmMetricTile(
-                            labelTh = "แบตเตอรี่ / ชาร์จ",
+                            labelTh = tr(lang, "แบตเตอรี่ / ชาร์จ", "Battery / Charge"),
                             valueText = if (obd.hasReceivedData) "%.2f".format(obd.voltage) else "--",
                             unit = "V",
                             icon = Icons.Default.BatteryChargingFull,
@@ -460,7 +494,7 @@ fun DynoScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val ect = if (isMetric) obd.coolantC else obd.coolantC * 9f / 5f + 32f
                         CalmMetricTile(
-                            labelTh = "ความร้อนเครื่อง (ECT)",
+                            labelTh = tr(lang, "ความร้อนเครื่อง (ECT)", "Engine Temp (ECT)"),
                             valueText = if (obd.hasReceivedData) "%.0f".format(ect) else "--",
                             unit = if (isMetric) "°C" else "°F",
                             icon = Icons.Default.Thermostat,
@@ -468,7 +502,7 @@ fun DynoScreen(
                             modifier = Modifier.weight(1f)
                         )
                         CalmMetricTile(
-                            labelTh = "แรงดันไอดี (MAP)",
+                            labelTh = tr(lang, "แรงดันไอดี (MAP)", "Manifold (MAP)"),
                             valueText = if (obd.hasReceivedData) "%.0f".format(obd.mapKpa) else "--",
                             unit = "kPa",
                             icon = Icons.Default.Compress,
@@ -478,7 +512,7 @@ fun DynoScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CalmMetricTile(
-                            labelTh = "ออกซิเจน (O2)",
+                            labelTh = tr(lang, "ออกซิเจน (O2)", "Oxygen (O2)"),
                             valueText = if (obd.hasReceivedData) "%.3f".format(obd.o2Volts) else "--",
                             unit = "V",
                             icon = Icons.Default.Sensors,
@@ -486,7 +520,7 @@ fun DynoScreen(
                             modifier = Modifier.weight(1f)
                         )
                         CalmMetricTile(
-                            labelTh = "ชดเชยน้ำมัน (STFT)",
+                            labelTh = tr(lang, "ชดเชยน้ำมัน (STFT)", "Fuel Trim (STFT)"),
                             valueText = if (obd.hasReceivedData) "%+.1f".format(obd.trimStPct) else "--",
                             unit = "%",
                             icon = Icons.Default.Tune,
@@ -501,7 +535,7 @@ fun DynoScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CalmMetricTile(
-                            labelTh = "กระแสโหลด",
+                            labelTh = tr(lang, "กระแสโหลด", "Load Current"),
                             valueText = ebike.currentAmp?.let { "%.1f".format(it) } ?: "--",
                             unit = "A",
                             icon = Icons.Default.ElectricBolt,
@@ -509,7 +543,7 @@ fun DynoScreen(
                             modifier = Modifier.weight(1f)
                         )
                         CalmMetricTile(
-                            labelTh = "ความจุแบต (SOC)",
+                            labelTh = tr(lang, "ความจุแบต (SOC)", "Battery (SOC)"),
                             valueText = ebike.socPct?.let { "%.0f".format(it) } ?: "--",
                             unit = "%",
                             icon = Icons.Default.BatteryStd,
@@ -519,7 +553,7 @@ fun DynoScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CalmMetricTile(
-                            labelTh = "อุณหภูมิมอเตอร์",
+                            labelTh = tr(lang, "อุณหภูมิมอเตอร์", "Motor Temp"),
                             valueText = ebike.motorTempC?.let { "%.0f".format(it) } ?: "--",
                             unit = "°C",
                             icon = Icons.Default.Thermostat,
@@ -527,7 +561,7 @@ fun DynoScreen(
                             modifier = Modifier.weight(1f)
                         )
                         CalmMetricTile(
-                            labelTh = "อุณหภูมิกล่อง",
+                            labelTh = tr(lang, "อุณหภูมิกล่อง", "Controller Temp"),
                             valueText = ebike.controllerTempC?.let { "%.0f".format(it) } ?: "--",
                             unit = "°C",
                             icon = Icons.Default.Memory,
@@ -537,7 +571,7 @@ fun DynoScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CalmMetricTile(
-                            labelTh = "คันเร่งฮอลล์",
+                            labelTh = tr(lang, "คันเร่งฮอลล์", "Hall Throttle"),
                             valueText = ebike.throttleVolt?.let { "%.2f".format(it) }
                                 ?: ebike.throttlePct?.let { "%.0f".format(it) }
                                 ?: "--",
@@ -547,7 +581,7 @@ fun DynoScreen(
                             modifier = Modifier.weight(1f)
                         )
                         CalmMetricTile(
-                            labelTh = "ฮอลล์มอเตอร์",
+                            labelTh = tr(lang, "ฮอลล์มอเตอร์", "Hall Sensors"),
                             valueText = when (ebike.hallOk) {
                                 true -> "OK"
                                 false -> "ERR"
@@ -581,12 +615,16 @@ fun DynoScreen(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "ทริกช่างอู่บ้าน • ไม่ต้องรีบถอดชุดสี",
+                            text = tr(
+                                lang,
+                                "ทริกช่างอู่บ้าน • ไม่ต้องรีบถอดชุดสี",
+                                "Workshop tip • Check before pulling fairings"
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             color = MbLavenderSoft
                         )
                         Text(
-                            text = ui.selectedProfile.tipTh,
+                            text = ui.selectedProfile.tip(lang),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextMuted
                         )

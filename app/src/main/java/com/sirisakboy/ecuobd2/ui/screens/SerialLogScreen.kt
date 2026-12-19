@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sirisakboy.ecuobd2.diagnostic.VehicleCategory
+import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.ui.LogEntry
 import com.sirisakboy.ecuobd2.ui.MainViewModel
 import com.sirisakboy.ecuobd2.ui.components.CalmCard
@@ -38,6 +39,7 @@ fun SerialLogScreen(
 ) {
     val context = LocalContext.current
     val ui by viewModel.uiState.collectAsState()
+    val lang = ui.language
     val logs by viewModel.logs.collectAsState()
 
     var filterType by remember { mutableStateOf("ALL") }
@@ -84,12 +86,16 @@ fun SerialLogScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "บันทึกซีเรียล Bluetooth SPP",
+                        text = tr(lang, "บันทึกซีเรียล Bluetooth SPP", "Bluetooth SPP Serial Log"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MbText
                     )
                     Text(
-                        text = "สำหรับช่างเทสคำสั่งดิบ ELM327 / HC-05 / Votol",
+                        text = tr(
+                            lang,
+                            "สำหรับช่างเทสคำสั่งดิบ ELM327 / HC-05 / Votol",
+                            "Raw command console for ELM327 / HC-05 / Votol"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MbTextMuted
                     )
@@ -100,17 +106,19 @@ fun SerialLogScreen(
                             val text = logs.joinToString("\n") { "[${it.time}] [${it.dir.uppercase()}] ${it.message}" }
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(ClipData.newPlainText("Motoboy Serial Log", text))
-                            viewModel.showToast("คัดลอกล็อกแล้ว ${logs.size} บรรทัด")
+                            viewModel.showToast(
+                                tr(lang, "คัดลอกล็อกแล้ว ${logs.size} บรรทัด", "Copied ${logs.size} log lines")
+                            )
                         },
                         modifier = Modifier.testTag("button_copy_logs")
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "คัดลอกล็อก", tint = MbSky, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.ContentCopy, contentDescription = tr(lang, "คัดลอกล็อก", "Copy logs"), tint = MbSky, modifier = Modifier.size(18.dp))
                     }
                     IconButton(
                         onClick = { viewModel.clearLogs() },
                         modifier = Modifier.testTag("button_clear_logs")
                     ) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "ล้างล็อก", tint = MbPeach, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.DeleteSweep, contentDescription = tr(lang, "ล้างล็อก", "Clear logs"), tint = MbPeach, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -124,10 +132,10 @@ fun SerialLogScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    "ALL" to "ทั้งหมด (${logs.size})",
-                    "SEND" to "ส่ง TX",
-                    "RECV" to "รับ RX",
-                    "WARN" to "แจ้งเตือน"
+                    "ALL" to tr(lang, "ทั้งหมด (${logs.size})", "All (${logs.size})"),
+                    "SEND" to tr(lang, "ส่ง TX", "TX"),
+                    "RECV" to tr(lang, "รับ RX", "RX"),
+                    "WARN" to tr(lang, "แจ้งเตือน", "Alerts")
                 ).forEach { (key, label) ->
                     val selected = filterType == key
                     FilterChip(
@@ -170,7 +178,11 @@ fun SerialLogScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(Icons.Default.Terminal, contentDescription = null, tint = MbTextFaint, modifier = Modifier.size(28.dp))
-                    Text("ยังไม่มีข้อความซีเรียล", style = MaterialTheme.typography.bodyMedium, color = MbTextMuted)
+                    Text(
+                        tr(lang, "ยังไม่มีข้อความซีเรียล", "No serial traffic yet"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MbTextMuted
+                    )
                 }
             } else {
                 LazyColumn(
@@ -223,7 +235,11 @@ fun SerialLogScreen(
                     onValueChange = { commandText = it },
                     placeholder = {
                         Text(
-                            text = if (ui.isConnected) "พิมพ์คำสั่งเช่น ATRV, 010C..." else "เชื่อมต่อ BT ก่อนส่งคำสั่ง",
+                            text = if (ui.isConnected) {
+                                tr(lang, "พิมพ์คำสั่งเช่น ATRV, 010C...", "Type command e.g. ATRV, 010C...")
+                            } else {
+                                tr(lang, "เชื่อมต่อ BT ก่อนส่งคำสั่ง", "Connect BT to send commands")
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextFaint
                         )
@@ -273,7 +289,7 @@ fun SerialLogScreen(
                     color = MbTextFaint
                 )
                 CalmStatusPill(
-                    label = if (ui.isConnected) "SPP พร้อม" else "สแตนด์บาย",
+                    label = if (ui.isConnected) tr(lang, "SPP พร้อม", "SPP Ready") else tr(lang, "สแตนด์บาย", "Standby"),
                     color = if (ui.isConnected) MbMint else MbTextFaint
                 )
             }

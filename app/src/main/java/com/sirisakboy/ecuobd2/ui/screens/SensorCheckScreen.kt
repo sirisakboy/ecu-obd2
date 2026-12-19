@@ -4,9 +4,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,9 +22,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sirisakboy.ecuobd2.diagnostic.AppLanguage
+import com.sirisakboy.ecuobd2.diagnostic.SensorGroup
 import com.sirisakboy.ecuobd2.diagnostic.SensorHealth
 import com.sirisakboy.ecuobd2.diagnostic.SensorReport
+import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.ui.MainViewModel
 import com.sirisakboy.ecuobd2.ui.components.CalmCard
 import com.sirisakboy.ecuobd2.ui.components.CalmPrimaryButton
@@ -37,19 +43,27 @@ fun SensorCheckScreen(
 ) {
     val context = LocalContext.current
     val ui by viewModel.uiState.collectAsState()
-    var filterMode by remember { mutableStateOf("ALL") }
+    val lang = ui.language
+    var filterKey by remember { mutableStateOf("ALL") }
+    var isGridView by remember { mutableStateOf(false) }
     var expandedId by remember { mutableStateOf<String?>(null) }
+    var selectedGridReport by remember { mutableStateOf<SensorReport?>(null) }
 
     val normalCount = ui.sensorReports.count { it.status == SensorHealth.NORMAL }
     val degradedCount = ui.sensorReports.count { it.status == SensorHealth.DEGRADED }
     val faultCount = ui.sensorReports.count { it.status == SensorHealth.FAULT }
     val waitingCount = ui.sensorReports.count { it.status == SensorHealth.WAITING }
 
-    val filtered = remember(ui.sensorReports, filterMode) {
-        when (filterMode) {
+    val availableGroups = remember(ui.sensorReports) {
+        ui.sensorReports.map { it.group }.distinct()
+    }
+
+    val filtered = remember(ui.sensorReports, filterKey) {
+        when (filterKey) {
+            "ALL" -> ui.sensorReports
             "ISSUE" -> ui.sensorReports.filter { it.status == SensorHealth.FAULT || it.status == SensorHealth.DEGRADED }
             "OK" -> ui.sensorReports.filter { it.status == SensorHealth.NORMAL }
-            else -> ui.sensorReports
+            else -> ui.sensorReports.filter { it.group.name == filterKey }
         }
     }
 
@@ -63,16 +77,51 @@ fun SensorCheckScreen(
         // Header Summary Card
         item {
             CalmCard(heroTint = true) {
-                Text(
-                    text = "ตรวจเช็กเซ็นเซอร์ทีละตัว",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MbText
-                )
-                Text(
-                    text = "วินิจฉัยเบื้องต้นว่า ปกติ / เสื่อมสภาพ / เสียหาย โดยไม่ต้องถอดชุดสีให้เสียเวลา",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MbTextMuted
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr(
+                                lang,
+                                "เช็กเซ็นเซอร์ครบ ${ui.sensorReports.size} รายการ",
+                                "Check all ${ui.sensorReports.size} sensors"
+                            ),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MbText
+                        )
+                        Text(
+                            text = tr(
+                                lang,
+                                "ตรวจทั้งแรงดันดิบ สวิตช์ขาตั้ง ปั๊มติ๊ก รีเลย์สตาร์ท โดยไม่ต้องถอดชุดสี",
+                                "Raw voltages, switches, fuel pump & relays without removing fairings"
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MbTextMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = { isGridView = !isGridView },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MbSurfaceSunken)
+                            .border(1.dp, MbLine, RoundedCornerShape(12.dp))
+                            .testTag("button_toggle_sensor_view")
+                    ) {
+                        Icon(
+                            imageVector = if (isGridView) Icons.Default.ViewAgenda else Icons.Default.GridView,
+                            contentDescription = if (isGridView) {
+                                tr(lang, "สลับเป็นการ์ดละเอียด", "Switch to detail cards")
+                            } else {
+                                tr(lang, "สลับเป็นตาราง Live Dashboard", "Switch to Live Dashboard grid")
+                            },
+                            tint = MbSky
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -80,16 +129,20 @@ fun SensorCheckScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HealthStatBox("ปกติ", normalCount, MbMint, Modifier.weight(1f))
-                    HealthStatBox("เสื่อมสภาพ", degradedCount, MbAmber, Modifier.weight(1f))
-                    HealthStatBox("เสียหาย", faultCount, MbPeach, Modifier.weight(1f))
-                    HealthStatBox("รอข้อมูล", waitingCount, MbTextFaint, Modifier.weight(1f))
+                    HealthStatBox(SensorHealth.NORMAL.label(lang), normalCount, MbMint, Modifier.weight(1f))
+                    HealthStatBox(SensorHealth.DEGRADED.label(lang), degradedCount, MbAmber, Modifier.weight(1f))
+                    HealthStatBox(SensorHealth.FAULT.label(lang), faultCount, MbPeach, Modifier.weight(1f))
+                    HealthStatBox(SensorHealth.WAITING.label(lang), waitingCount, MbTextFaint, Modifier.weight(1f))
                 }
 
                 if (!ui.isConnected) {
                     Spacer(modifier = Modifier.height(14.dp))
                     CalmPrimaryButton(
-                        text = "เชื่อมต่อ Bluetooth SPP เพื่อเริ่มตรวจ",
+                        text = tr(
+                            lang,
+                            "เชื่อมต่อ Bluetooth SPP เพื่อเริ่มตรวจ",
+                            "Connect Bluetooth SPP to start"
+                        ),
                         icon = Icons.Default.Bluetooth,
                         onClick = { viewModel.openDeviceSheet(context) },
                         modifier = Modifier.fillMaxWidth(),
@@ -99,21 +152,25 @@ fun SensorCheckScreen(
             }
         }
 
-        // Filter Chips
+        // Scrollable Status & Group Filter Chips
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(
-                    "ALL" to "ทั้งหมด (${ui.sensorReports.size})",
-                    "ISSUE" to "ต้องเช็ก (${faultCount + degradedCount})",
-                    "OK" to "ปกติ ($normalCount)"
-                ).forEach { (key, label) ->
-                    val selected = filterMode == key
+                val baseChips = listOf(
+                    "ALL" to tr(lang, "ทั้งหมด (${ui.sensorReports.size})", "All (${ui.sensorReports.size})"),
+                    "ISSUE" to tr(lang, "ต้องเช็ก (${faultCount + degradedCount})", "Needs Check (${faultCount + degradedCount})"),
+                    "OK" to tr(lang, "ปกติ ($normalCount)", "Normal ($normalCount)")
+                ) + availableGroups.map { it.name to it.label(lang) }
+
+                baseChips.forEach { (key, label) ->
+                    val selected = filterKey == key
                     FilterChip(
                         selected = selected,
-                        onClick = { filterMode = key },
+                        onClick = { filterKey = key },
                         label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MbLavender.copy(alpha = 0.22f),
@@ -153,15 +210,44 @@ fun SensorCheckScreen(
                             modifier = Modifier.size(30.dp)
                         )
                         Text(
-                            text = if (filterMode == "ISSUE") "ยังไม่พบเซ็นเซอร์เสื่อมสภาพหรือเสียหาย" else "ไม่มีรายการในหมวดนี้",
+                            text = if (filterKey == "ISSUE") {
+                                tr(lang, "ยังไม่พบเซ็นเซอร์เสื่อมสภาพหรือเสียหาย", "No degraded or faulty sensors yet")
+                            } else {
+                                tr(lang, "ไม่มีรายการในหมวดนี้", "No sensors in this group")
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = MbText
                         )
                         Text(
-                            text = "สามารถดูคู่มือวิธีเช็กของทุกตัวได้ในแท็บ 'ทั้งหมด'",
+                            text = tr(
+                                lang,
+                                "แตะ 'ทั้งหมด' เพื่อดูรายการและวิธีตรวจโดยไม่รื้อแฟริ่ง",
+                                "Tap 'All' to view items and fairing-safe check tips"
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextMuted
                         )
+                    }
+                }
+            }
+        } else if (isGridView) {
+            // Compact Live_Dashboard 2-column matrix inspired by the user's reference photo
+            val rows = filtered.chunked(2)
+            items(rows) { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { report ->
+                        CompactSensorTile(
+                            report = report,
+                            lang = lang,
+                            onClick = { selectedGridReport = report },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -169,10 +255,155 @@ fun SensorCheckScreen(
             items(filtered, key = { it.id }) { report ->
                 SensorHealthCard(
                     report = report,
+                    lang = lang,
                     expanded = expandedId == report.id,
                     onToggle = {
                         expandedId = if (expandedId == report.id) null else report.id
                     }
+                )
+            }
+        }
+    }
+
+    // Detail dialog when tapping a compact grid tile
+    selectedGridReport?.let { rep ->
+        val (color, icon) = statusStyle(rep.status)
+        AlertDialog(
+            onDismissRequest = { selectedGridReport = null },
+            containerColor = MbSurface,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(rep.name(lang), style = MaterialTheme.typography.titleLarge, color = MbText)
+                        Text(
+                            text = "${rep.shortCode} • ${rep.group.label(lang)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MbTextFaint
+                        )
+                    }
+                    CalmStatusPill(label = rep.status.label(lang), color = color, icon = icon)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = rep.valueText,
+                            fontFamily = JetBrainsMonoFont,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                            color = color
+                        )
+                        if (rep.unit.isNotEmpty() && rep.valueText != "--") {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(rep.unit, style = MaterialTheme.typography.labelMedium, color = MbTextMuted)
+                        }
+                    }
+                    Text(
+                        text = tr(lang, "ค่ามาตรฐาน: ${rep.normalRange(lang)}", "Normal range: ${rep.normalRange(lang)}"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MbTextFaint
+                    )
+                    Text(rep.summary(lang), style = MaterialTheme.typography.bodyMedium, color = MbText)
+                    HorizontalDivider(color = MbLine)
+                    AdviceLine(
+                        icon = Icons.Default.Visibility,
+                        title = tr(lang, "วิธีเช็กโดยไม่ถอดชุดสี", "Fairing-safe check"),
+                        body = rep.checkNoDisassembly(lang),
+                        tint = MbSky
+                    )
+                    AdviceLine(
+                        icon = Icons.Default.Savings,
+                        title = tr(lang, "ทริกประหยัดงบลูกค้า", "Budget-saving repair hint"),
+                        body = rep.saveCostTip(lang),
+                        tint = MbMint
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedGridReport = null }) {
+                    Text(tr(lang, "ปิด", "Close"), color = MbLavenderSoft)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CompactSensorTile(
+    report: SensorReport,
+    lang: AppLanguage,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val (color, icon) = statusStyle(report.status)
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(MbSurface)
+            .border(
+                width = 1.dp,
+                color = when (report.status) {
+                    SensorHealth.FAULT -> MbPeach.copy(alpha = 0.5f)
+                    SensorHealth.DEGRADED -> MbAmber.copy(alpha = 0.45f)
+                    else -> MbLine
+                },
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("grid_sensor_${report.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = report.shortCode,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFont),
+                color = MbSky,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = report.status.label(lang),
+                tint = color,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = report.name(lang),
+            style = MaterialTheme.typography.labelSmall,
+            color = MbTextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = report.valueText,
+                fontFamily = JetBrainsMonoFont,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (report.status == SensorHealth.WAITING) MbTextFaint else MbText,
+                maxLines = 1
+            )
+            if (report.unit.isNotEmpty() && report.valueText != "--") {
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = report.unit,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MbTextFaint,
+                    maxLines = 1
                 )
             }
         }
@@ -213,6 +444,7 @@ private fun HealthStatBox(
 @Composable
 private fun SensorHealthCard(
     report: SensorReport,
+    lang: AppLanguage,
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
@@ -239,7 +471,7 @@ private fun SensorHealthCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = report.nameTh,
+                        text = report.name(lang),
                         style = MaterialTheme.typography.titleMedium,
                         color = MbText
                     )
@@ -251,13 +483,13 @@ private fun SensorHealthCard(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = report.summaryTh,
+                    text = report.summary(lang),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MbTextMuted
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            CalmStatusPill(label = report.status.labelTh, color = color, icon = icon)
+            CalmStatusPill(label = report.status.label(lang), color = color, icon = icon)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -286,7 +518,7 @@ private fun SensorHealthCard(
                 }
             }
             Text(
-                text = "ค่ามาตรฐาน: ${report.normalRangeText}",
+                text = tr(lang, "มาตรฐาน: ${report.normalRange(lang)}", "Spec: ${report.normalRange(lang)}"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MbTextFaint
             )
@@ -310,14 +542,14 @@ private fun SensorHealthCard(
             ) {
                 AdviceLine(
                     icon = Icons.Default.Visibility,
-                    title = "วิธีเช็กโดยไม่ถอดชุดสี",
-                    body = report.checkNoDisassemblyTh,
+                    title = tr(lang, "วิธีเช็กโดยไม่ถอดชุดสี", "Fairing-safe check"),
+                    body = report.checkNoDisassembly(lang),
                     tint = MbSky
                 )
                 AdviceLine(
                     icon = Icons.Default.Savings,
-                    title = "ทริกประหยัดงบลูกค้า",
-                    body = report.saveCostTipTh,
+                    title = tr(lang, "ทริกประหยัดงบลูกค้า", "Budget-saving repair hint"),
+                    body = report.saveCostTip(lang),
                     tint = MbMint
                 )
             }

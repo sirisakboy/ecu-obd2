@@ -2,42 +2,90 @@ package com.sirisakboy.ecuobd2.diagnostic
 
 import kotlin.math.abs
 
-enum class SensorHealth(val labelTh: String) {
-    WAITING("รอข้อมูล"),
-    NORMAL("ปกติ"),
-    DEGRADED("เสื่อมสภาพ"),
-    FAULT("เสียหาย")
+enum class SensorHealth(val labelTh: String, val labelEn: String) {
+    WAITING("รอข้อมูล", "Waiting"),
+    NORMAL("ปกติ", "Normal"),
+    DEGRADED("เสื่อมสภาพ", "Degraded"),
+    FAULT("เสียหาย", "Fault");
+
+    fun label(lang: AppLanguage): String = tr(lang, labelTh, labelEn)
+}
+
+enum class SensorGroup(val labelTh: String, val labelEn: String) {
+    ENGINE_RPM("เครื่อง / ไฟจุดระเบิด", "Engine / Ignition"),
+    AIR_THROTTLE("คันเร่ง / อากาศ", "Throttle / Air"),
+    FUEL_EXHAUST("น้ำมัน / ไอเสีย", "Fuel / Exhaust"),
+    TEMP_POWER("ความร้อน / แบตเตอรี่", "Temp / Battery"),
+    SWITCH_SAFETY("สวิตช์ / รีเลย์", "Switches / Relays"),
+    EBIKE_POWER("ระบบไฟ / แบต E-Bike", "E-Bike Power"),
+    EBIKE_DRIVE("ขับเคลื่อน E-Bike", "E-Bike Drive");
+
+    fun label(lang: AppLanguage): String = tr(lang, labelTh, labelEn)
 }
 
 data class SensorReport(
     val id: String,
     val nameTh: String,
+    val nameEn: String,
     val shortCode: String,
+    val group: SensorGroup,
     val status: SensorHealth,
     val valueText: String,
     val unit: String,
     val normalRangeText: String,
+    val normalRangeEn: String,
     val normalizedRatio: Float?, // 0f..1f for calm gauge bar, null when waiting
     val summaryTh: String,
+    val summaryEn: String,
     val checkNoDisassemblyTh: String,
-    val saveCostTipTh: String
-)
+    val checkNoDisassemblyEn: String,
+    val saveCostTipTh: String,
+    val saveCostTipEn: String
+) {
+    fun name(lang: AppLanguage): String = tr(lang, nameTh, nameEn)
+    fun normalRange(lang: AppLanguage): String = tr(lang, normalRangeText, normalRangeEn)
+    fun summary(lang: AppLanguage): String = tr(lang, summaryTh, summaryEn)
+    fun checkNoDisassembly(lang: AppLanguage): String = tr(lang, checkNoDisassemblyTh, checkNoDisassemblyEn)
+    fun saveCostTip(lang: AppLanguage): String = tr(lang, saveCostTipTh, saveCostTipEn)
+}
 
 data class MotoSensorSnapshot(
     val isConnected: Boolean,
     val hasReceivedData: Boolean,
     val engineRunning: Boolean,
-    val rpm: Float,
-    val throttlePct: Float,
-    val coolantC: Float,
-    val airTempC: Float,
-    val mapKpa: Float,
-    val o2Volts: Float,
-    val voltage: Float,
-    val trimStPct: Float,
-    val trimLtPct: Float,
-    val o2Samples: List<Float>,
-    val tpsSamples: List<Float>
+    // Primary & Engine
+    val rpm: Float? = null,
+    val limiterRpmMax: Float? = null,
+    val ignitionDeg: Float? = null,
+    val iacvValue: Float? = null,
+    // Air & Throttle (value + raw voltage)
+    val throttlePct: Float? = null,
+    val tpsVolt: Float? = null,
+    val mapKpa: Float? = null,
+    val mapVolt: Float? = null,
+    val airTempC: Float? = null,
+    val iatVolt: Float? = null,
+    // Fuel & Exhaust
+    val injectorMs: Float? = null,
+    val fuelFlowRate: Float? = null,
+    val afr: Float? = null,
+    val coefficient: Float? = null,
+    val trimStPct: Float? = null,
+    val trimLtPct: Float? = null,
+    val o2Volts: Float? = null,
+    val fuelPumpOn: Boolean? = null,
+    // Temperature & Power
+    val engineTempC: Float? = null,
+    val ectVolt: Float? = null,
+    val voltage: Float? = null,
+    // Switches & Safety Indicators
+    val sideStandDown: Boolean? = null,
+    val starterSwitchOn: Boolean? = null,
+    val relayStarterOn: Boolean? = null,
+    val milOn: Boolean? = null,
+    // Rolling history
+    val o2Samples: List<Float> = emptyList(),
+    val tpsSamples: List<Float> = emptyList()
 )
 
 data class EbikeSensorSnapshot(
@@ -57,503 +105,1041 @@ data class EbikeSensorSnapshot(
     val voltageSamples: List<Float>
 )
 
+private data class EvalOutcome(
+    val status: SensorHealth,
+    val summaryTh: String,
+    val summaryEn: String
+)
+
 object SensorHealthEngine {
 
+    /**
+     * Evaluates all 23 Asian motorcycle Live_Dashboard sensors, voltages, actuators, and safety switches
+     * so rural workshops can check condition without pulling off fragile plastic fairings.
+     */
     fun evaluateMotoSensors(s: MotoSensorSnapshot): List<SensorReport> {
-        if (!s.isConnected || !s.hasReceivedData) {
-            return listOf(
-                waitingReport("tps", "เซ็นเซอร์คันเร่ง", "TPS", "%", "0–100%", "บิดคันเร่งช้าๆ เช็กว่าตัวเลขไล่ขึ้นเรียบไม่สะดุดโดยไม่ต้องเปิดฝา"),
-                waitingReport("ect", "ความร้อนเครื่อง / น้ำ", "ECT", "°C", "70–102°C", "ดูค่าตอนเครื่องเย็นควรใกล้เคียงอุณหภูมิห้อง (~25–35°C)"),
-                waitingReport("iat", "อุณหภูมิอากาศเข้า", "IAT", "°C", "15–55°C", "เช็กผ่านปลั๊กกรองอากาศ หากค้าง -40°C แสดงว่าสายขาด"),
-                waitingReport("map", "แรงดันท่อไอดี", "MAP", "kPa", "25–102 kPa", "ดับเครื่องควรอ่าน ~95–103 kPa เดินเบาควรลงมา 28–45 kPa"),
-                waitingReport("o2", "ออกซิเจนไอเสีย", "O2", "V", "0.10–0.90 V", "เมื่อเครื่องอุ่น ค่าควรแกว่งขึ้นลงสม่ำเสมอ ไม่ค้างนิ่ง"),
-                waitingReport("volt", "แบตเตอรี่และไฟชาร์จ", "BAT", "V", "12.4–14.8 V", "เช็กได้ทันทีผ่านปลั๊ก OBD โดยไม่ต้องรื้อกล่องแบต"),
-                waitingReport("trim", "การปรับจ่ายน้ำมัน", "STFT/LTFT", "%", "-10 ถึง +10%", "ช่วยแยกอาการคอหลีดรั่ว/กรองตัน ก่อนเปลี่ยนหัวฉีด"),
-                waitingReport("ckp", "สัญญาณรอบเครื่อง", "CKP/RPM", "RPM", "1,200–1,800 (เดินเบา)", "ดูว่าเข็มรอบนิ่งไม่แกว่งหรือตกวูบขณะเดินเบา")
-            )
-        }
-
+        val live = s.isConnected && s.hasReceivedData
         val reports = mutableListOf<SensorReport>()
 
-        // 1. TPS
+        // ==================== GROUP 1: ENGINE / IGNITION ====================
+        reports += evalNumeric(
+            id = "rpm",
+            copyKey = "rpm",
+            shortCode = "RPM",
+            group = SensorGroup.ENGINE_RPM,
+            value = if (live) s.rpm else null,
+            unit = "RPM",
+            ratioMax = (s.limiterRpmMax ?: 12000f).coerceAtLeast(6000f),
+            formatter = { "%.0f".format(it) }
+        ) { rpm ->
+            when {
+                s.engineRunning && rpm <= 100f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "เครื่องติดแต่ไม่มีสัญญาณรอบ ตรวจปลั๊ก CKP",
+                    "Engine running with zero RPM signal — check CKP plug"
+                )
+                s.engineRunning && rpm < 950f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "รอบเดินเบาต่ำกว่าเกณฑ์ อาจใกล้ดับ",
+                    "Idle RPM too low — risk of stalling"
+                )
+                s.limiterRpmMax != null && rpm >= s.limiterRpmMax -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "แตะรอบตัดสูงสุดแล้ว",
+                    "Reached maximum RPM limiter"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    if (s.engineRunning) "รอบเครื่องเสถียร สัญญาณ CKP ปกติ" else "พร้อมรับสัญญาณเมื่อสตาร์ท",
+                    if (s.engineRunning) "Stable RPM — CKP signal looks healthy" else "Ready to read RPM on cranking"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "rlim",
+            copyKey = "rlim",
+            shortCode = "RLIM",
+            group = SensorGroup.ENGINE_RPM,
+            value = if (live) s.limiterRpmMax else null,
+            unit = "RPM",
+            ratioMax = 14000f,
+            formatter = { "%.0f".format(it) }
+        ) { lim ->
+            if (lim < 4000f) {
+                EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "ค่าตัดรอบต่ำผิดปกติ อาจอยู่ในโหมดเซฟ/รีเซ็ตกล่อง",
+                    "Rev limit unusually low — may be in safe/limp mode"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "ค่าจำกัดรอบตัดสูงสุดปกติ",
+                    "ECU rev limiter ceiling is normal"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "ign",
+            copyKey = "ign",
+            shortCode = "IGN",
+            group = SensorGroup.ENGINE_RPM,
+            value = if (live) s.ignitionDeg else null,
+            unit = "°",
+            ratioMax = 45f,
+            formatter = { "%.1f".format(it) }
+        ) { deg ->
+            when {
+                deg < -5f || deg > 55f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "องศาไฟหลุดช่วง ตรวจลิ่มจานไฟ/เซ็นเซอร์ CKP",
+                    "Timing out of range — check flywheel key/CKP sensor"
+                )
+                s.engineRunning && deg < 4f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "ไฟแก่/อ่อนผิดปกติขณะเดินเบา",
+                    "Abnormal advance angle at idle"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "จังหวะไฟจุดระเบิดปกติ",
+                    "Ignition timing looks healthy"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "iacv",
+            copyKey = "iacv",
+            shortCode = "IACV",
+            group = SensorGroup.ENGINE_RPM,
+            value = if (live) s.iacvValue else null,
+            unit = "step",
+            ratioMax = 120f,
+            formatter = { "%.0f".format(it) }
+        ) { step ->
+            when {
+                step <= 0f || step >= 120f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ค่าสุดสเกล คาดว่ามอเตอร์ IACV ติดหรือสายขาด",
+                    "At scale limit — IACV motor likely jammed or open circuit"
+                )
+                step > 85f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "วาล์วเปิดสูงเกินไป รอบเดินเบาอาจรั่วอากาศหรือเขม่าตัน",
+                    "High step count — check for air leaks or carbon buildup"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "การคุมรอบเดินเบาปกติ",
+                    "Idle air control operating normally"
+                )
+            }
+        }
+
+        // ==================== GROUP 2: AIR / THROTTLE ====================
         val tpsJitter = computeJitter(s.tpsSamples)
-        val tpsStatus = when {
-            s.throttlePct < 0f || s.throttlePct > 100f -> SensorHealth.FAULT
-            !s.engineRunning && s.throttlePct > 98f -> SensorHealth.FAULT
-            tpsJitter > 18f -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
-        }
-        reports += SensorReport(
+        reports += evalNumeric(
             id = "tps",
-            nameTh = "เซ็นเซอร์คันเร่ง",
+            copyKey = "tps",
             shortCode = "TPS",
-            status = tpsStatus,
-            valueText = "%.1f".format(s.throttlePct),
+            group = SensorGroup.AIR_THROTTLE,
+            value = if (live) s.throttlePct else null,
             unit = "%",
-            normalRangeText = "0–100% (เรียบไม่สะดุด)",
-            normalizedRatio = (s.throttlePct / 100f).coerceIn(0f, 1f),
-            summaryTh = when (tpsStatus) {
-                SensorHealth.NORMAL -> "สัญญาณคันเร่งปกติ ตอบสนองสม่ำเสมอ"
-                SensorHealth.DEGRADED -> "สัญญาณมีอาการแกว่ง/สะดุด เริ่มเสื่อมสภาพ"
-                SensorHealth.FAULT -> "ค่าคันเร่งผิดปกติหรือค้างสุด เสี่ยงสายขาด/กราวด์หลุด"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "ดับเครื่อง เปิดกุญแจ ON แล้วบิดคันเร่งช้าๆ 0→100% สังเกตตัวเลขที่หน้าจอว่าขึ้นลงเรียบหรือไม่",
-            saveCostTipTh = "เช็กสายคันเร่งฝืดและขั้วปลั๊ก 3 สายก่อนตัดสินใจเปลี่ยนเรือนลิ้นเร่ง"
-        )
-
-        // 2. ECT
-        val ectStatus = when {
-            s.coolantC <= -30f || s.coolantC >= 128f -> SensorHealth.FAULT
-            s.coolantC >= 106f || (s.engineRunning && s.coolantC < 45f) -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
+            ratioMax = 100f,
+            formatter = { "%.1f".format(it) }
+        ) { pct ->
+            when {
+                pct < 0f || pct > 100f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ค่าคันเร่งผิดช่วง",
+                    "TPS percentage out of valid range"
+                )
+                !s.engineRunning && pct > 98f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "คันเร่งค้าง 100% ตรวจสายหรือกราวด์ TPS",
+                    "Stuck at 100% — check TPS wiring or ground"
+                )
+                tpsJitter > 18f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "สัญญาณคันเร่งกระโดด/สะดุด เริ่มเสื่อมสภาพ",
+                    "Jumpy throttle signal — wear or dirty track suspected"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "สัญญาณคันเร่งเรียบ ตอบสนองดี",
+                    "Smooth and responsive throttle signal"
+                )
+            }
         }
-        reports += SensorReport(
-            id = "ect",
-            nameTh = "ความร้อนเครื่อง / น้ำ",
-            shortCode = "ECT",
-            status = ectStatus,
-            valueText = "%.0f".format(s.coolantC),
-            unit = "°C",
-            normalRangeText = "70–102°C (อุ่นเครื่อง)",
-            normalizedRatio = ((s.coolantC - 0f) / 130f).coerceIn(0f, 1f),
-            summaryTh = when (ectStatus) {
-                SensorHealth.NORMAL -> "อุณหภูมิทำงานอยู่ในช่วงเหมาะสม"
-                SensorHealth.DEGRADED -> if (s.coolantC >= 106f) "เครื่องเริ่มร้อนสูง ควรเช็กพัดลม/น้ำหล่อเย็น" else "อุณหภูมิขึ้นช้า อาจต้องอุ่นเครื่องเพิ่ม"
-                SensorHealth.FAULT -> "อ่านค่าสุดสเกล (ขาดวงจรหรือช็อตลงกราวด์)"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "เทียบค่า ECT กับอุณหภูมิห้องก่อนสตาร์ท หากต่างกันมากแสดงว่าเซ็นเซอร์เพี้ยนหรือสายมีออกไซด์",
-            saveCostTipTh = "ตรวจปลั๊ก ECT ข้างเสื้อสูบและระดับน้ำหล่อเย็นก่อนเปลี่ยนอะไหล่"
-        )
 
-        // 3. IAT
-        val iatStatus = when {
-            s.airTempC <= -25f || s.airTempC >= 95f -> SensorHealth.FAULT
-            s.airTempC >= 60f -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
+        reports += evalNumeric(
+            id = "tps_v",
+            copyKey = "tps_v",
+            shortCode = "TPS Volt",
+            group = SensorGroup.AIR_THROTTLE,
+            value = if (live) s.tpsVolt else null,
+            unit = "V",
+            ratioMax = 5f,
+            formatter = { "%.2f".format(it) }
+        ) { v ->
+            when {
+                v < 0.25f || v > 4.92f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ขาดวงจรหรือช็อตไฟ 5V/กราวด์",
+                    "Open circuit or short to 5V/ground"
+                )
+                (s.throttlePct ?: 0f) < 3f && v > 0.85f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "แรงดันเดินเบาสูงเกิน ควรรีเซ็ต TPS",
+                    "Closed-throttle voltage high — try TPS reset"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "แรงดัน TPS อยู่ในเกณฑ์มาตรฐาน",
+                    "TPS raw voltage within spec"
+                )
+            }
         }
-        reports += SensorReport(
-            id = "iat",
-            nameTh = "อุณหภูมิอากาศเข้า",
-            shortCode = "IAT",
-            status = iatStatus,
-            valueText = "%.0f".format(s.airTempC),
-            unit = "°C",
-            normalRangeText = "15–55°C",
-            normalizedRatio = ((s.airTempC + 10f) / 100f).coerceIn(0f, 1f),
-            summaryTh = when (iatStatus) {
-                SensorHealth.NORMAL -> "ค่าอากาศเข้าอยู่ในเกณฑ์ปกติ"
-                SensorHealth.DEGRADED -> "อากาศเข้าค่อนข้างร้อน ควรเช็กตำแหน่งกรองอากาศ"
-                SensorHealth.FAULT -> "ค่าอากาศผิดช่วง คาดว่าปลั๊กกรองอากาศหลุดหรือสายขาด"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "ดูค่าก่อนสตาร์ท หากขึ้น -40°C หรือเกิน 90°C ให้เช็กปลั๊กที่หม้อกรองก่อน",
-            saveCostTipTh = "เป่าทำความสะอาดขั้วปลั๊กกรองอากาศ ช่วยให้ประหยัดค่าอะไหล่"
-        )
 
-        // 4. MAP
-        val mapStatus = when {
-            s.mapKpa <= 8f || s.mapKpa >= 120f -> SensorHealth.FAULT
-            s.engineRunning && s.rpm in 1000f..2200f && s.mapKpa > 65f -> SensorHealth.DEGRADED
-            !s.engineRunning && (s.mapKpa < 80f || s.mapKpa > 110f) -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
-        }
-        reports += SensorReport(
+        reports += evalNumeric(
             id = "map",
-            nameTh = "แรงดันท่อไอดี",
+            copyKey = "map",
             shortCode = "MAP",
-            status = mapStatus,
-            valueText = "%.0f".format(s.mapKpa),
+            group = SensorGroup.AIR_THROTTLE,
+            value = if (live) s.mapKpa else null,
             unit = "kPa",
-            normalRangeText = "ดับเครื่อง 95–103 / เดินเบา 28–55 kPa",
-            normalizedRatio = (s.mapKpa / 115f).coerceIn(0f, 1f),
-            summaryTh = when (mapStatus) {
-                SensorHealth.NORMAL -> "แรงดันท่อไอดีตอบสนองตรงจังหวะ"
-                SensorHealth.DEGRADED -> "แรงดันสูงกว่าปกติขณะเดินเบา อาจมีอากาศรั่วหรือวาล์วยัน"
-                SensorHealth.FAULT -> "ไม่พบแรงดันที่ถูกต้อง เสี่ยงปลั๊กหลุดหรือสายสัญญาณขาด"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "เปรียบเทียบค่าก่อนสตาร์ท (~100 kPa) กับตอนเดินเบา (ควรลดลงเหลือราว 30–50 kPa)",
-            saveCostTipTh = "ตรวจยางคอหลีดและท่อแวคคั่มก่อนเปลี่ยนชุด MAP ราคาสูง"
-        )
+            ratioMax = 115f,
+            formatter = { "%.0f".format(it) }
+        ) { kpa ->
+            when {
+                kpa <= 8f || kpa >= 120f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ไม่พบแรงดันท่อไอดีที่ถูกต้อง",
+                    "Invalid manifold pressure reading"
+                )
+                s.engineRunning && (s.rpm ?: 0f) in 1000f..2200f && kpa > 65f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "แรงดันเดินเบาสูง อาจมีอากาศรั่ว/วาล์วยัน",
+                    "High idle pressure — check vacuum leak or tight valves"
+                )
+                !s.engineRunning && (kpa < 80f || kpa > 110f) -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "ค่าขณะดับเครื่องไม่ตรงความดันบรรยากาศ",
+                    "Key-ON pressure does not match barometric air"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "แรงดันท่อไอดีปกติ",
+                    "Manifold pressure looks healthy"
+                )
+            }
+        }
 
-        // 5. O2 Sensor
+        reports += evalNumeric(
+            id = "map_v",
+            copyKey = "map_v",
+            shortCode = "MAP Volt",
+            group = SensorGroup.AIR_THROTTLE,
+            value = if (live) s.mapVolt else null,
+            unit = "V",
+            ratioMax = 5f,
+            formatter = { "%.2f".format(it) }
+        ) { v ->
+            if (v < 0.25f || v > 4.90f) {
+                EvalOutcome(
+                    SensorHealth.FAULT,
+                    "สายสัญญาณขาดหรือช็อตไฟ 5V",
+                    "Signal open or shorted to 5V"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "แรงดันขาออก MAP ปกติ",
+                    "MAP output voltage is normal"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "iat",
+            copyKey = "iat",
+            shortCode = "IAT Temp",
+            group = SensorGroup.AIR_THROTTLE,
+            value = if (live) s.airTempC else null,
+            unit = "°C",
+            ratioMax = 100f,
+            formatter = { "%.0f".format(it) }
+        ) { t ->
+            when {
+                t <= -25f || t >= 95f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ค่าอุณหภูมิหลุดช่วง ตรวจปลั๊กกรองอากาศ",
+                    "Reading out of range — check airbox connector"
+                )
+                t >= 60f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "อากาศเข้าค่อนข้างร้อน",
+                    "Intake air is running warm"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "อุณหภูมิอากาศเข้าปกติ",
+                    "Intake air temperature is normal"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "iat_v",
+            copyKey = "iat_v",
+            shortCode = "IAT Volt",
+            group = SensorGroup.AIR_THROTTLE,
+            value = if (live) s.iatVolt else null,
+            unit = "V",
+            ratioMax = 5f,
+            formatter = { "%.2f".format(it) }
+        ) { v ->
+            if (v < 0.20f || v > 4.85f) {
+                EvalOutcome(
+                    SensorHealth.FAULT,
+                    "สายขาดหรือช็อตลงกราวด์",
+                    "Open circuit or short to ground"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "แรงดันเทอร์มิสเตอร์อากาศเข้าปกติ",
+                    "IAT thermistor voltage is normal"
+                )
+            }
+        }
+
+        // ==================== GROUP 3: FUEL / EXHAUST ====================
+        reports += evalNumeric(
+            id = "inj",
+            copyKey = "inj",
+            shortCode = "Injector",
+            group = SensorGroup.FUEL_EXHAUST,
+            value = if (live) s.injectorMs else null,
+            unit = "ms",
+            ratioMax = 12f,
+            formatter = { "%.2f".format(it) }
+        ) { ms ->
+            when {
+                s.engineRunning && (ms <= 0.2f || ms > 15f) -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "เวลาฉีดผิดปกติมาก ตรวจหัวฉีด/ปั๊มติ๊ก",
+                    "Extreme pulse width — check injector or fuel pump"
+                )
+                s.engineRunning && (s.rpm ?: 0f) < 2000f && ms > 4.2f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "สั่งฉีดนานเกินปกติ (หัวฉีดเริ่มตันหรือแรงดันน้ำมันตก)",
+                    "Long idle pulse — injector may be fouled or fuel pressure low"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "จังหวะการฉีดน้ำมันอยู่ในช่วงปกติ",
+                    "Injector pulse width within normal range"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "ffr",
+            copyKey = "ffr",
+            shortCode = "Fuel Flow",
+            group = SensorGroup.FUEL_EXHAUST,
+            value = if (live) s.fuelFlowRate else null,
+            unit = "L/h",
+            ratioMax = 3.5f,
+            formatter = { "%.2f".format(it) }
+        ) { flow ->
+            if (s.engineRunning && (s.rpm ?: 0f) < 2000f && flow > 0.9f) {
+                EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "อัตราสิ้นเปลืองเดินเบาสูงผิดปกติ",
+                    "Idle fuel flow higher than expected"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "อัตราการจ่ายน้ำมันสมดุล",
+                    "Fuel flow rate looks balanced"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "afr",
+            copyKey = "afr",
+            shortCode = "AFR",
+            group = SensorGroup.FUEL_EXHAUST,
+            value = if (live) s.afr else null,
+            unit = ":1",
+            ratioMax = 20f,
+            formatter = { "%.1f".format(it) }
+        ) { afr ->
+            when {
+                afr < 10.5f || afr > 18.5f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    if (afr > 18.5f) "บางจัด เสี่ยงเครื่องร้อน/ลูกสูบเสียหาย" else "หนาจัด หัวเทียนบอดง่าย",
+                    if (afr > 18.5f) "Critically lean — overheating risk" else "Critically rich — plug fouling risk"
+                )
+                afr < 12.5f || afr > 15.8f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    if (afr > 15.8f) "ส่วนผสมเริ่มบาง" else "ส่วนผสมเริ่มหนา",
+                    if (afr > 15.8f) "Mixture running lean" else "Mixture running rich"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "ส่วนผสมอากาศ–น้ำมันกำลังดี",
+                    "Air–fuel ratio is well balanced"
+                )
+            }
+        }
+
+        val effectiveCoef = if (live) (s.coefficient ?: s.trimStPct) else null
+        val isCoefMode = s.coefficient != null
+        reports += evalNumeric(
+            id = "coef",
+            copyKey = if (isCoefMode) "coef_mul" else "coef_trim",
+            shortCode = "Coefficient",
+            group = SensorGroup.FUEL_EXHAUST,
+            value = effectiveCoef,
+            unit = if (isCoefMode) "×" else "%",
+            ratioMax = if (isCoefMode) 1.5f else 25f,
+            formatter = { if (isCoefMode) "%.2f".format(it) else "%+.1f".format(it) }
+        ) { valNum ->
+            if (isCoefMode) {
+                when {
+                    abs(valNum - 1f) >= 0.22f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "กล่องต้องชดเชยน้ำมันสูงมาก ตรวจรั่ว/แรงดันน้ำมัน",
+                        "Heavy fuel correction — check air leaks or fuel pressure"
+                    )
+                    abs(valNum - 1f) >= 0.10f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "ค่าชดเชยเริ่มเบี่ยงออกจากปกติ",
+                        "Fuel correction drifting away from 1.00"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "ค่าชดเชยน้ำมันสมดุล",
+                        "Fuel correction factor is balanced"
+                    )
+                }
+            } else {
+                val lt = abs(s.trimLtPct ?: 0f)
+                when {
+                    abs(valNum) >= 22f || lt >= 22f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "ค่าชดเชยน้ำมันเพี้ยนสูงมาก",
+                        "Extreme fuel trim deviation"
+                    )
+                    abs(valNum) >= 10f || lt >= 10f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        if (valNum > 0) "กล่องกำลังเพิ่มน้ำมันชดเชย" else "กล่องกำลังลดน้ำมันชดเชย",
+                        if (valNum > 0) "ECU is adding extra fuel" else "ECU is pulling fuel back"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "ส่วนผสมน้ำมันสมดุลดี",
+                        "Fuel trim looks well balanced"
+                    )
+                }
+            }
+        }
+
         val o2Span = if (s.o2Samples.size >= 5) {
             (s.o2Samples.maxOrNull() ?: 0f) - (s.o2Samples.minOrNull() ?: 0f)
-        } else {
-            -1f
-        }
-        val o2Status = when {
-            s.o2Volts < 0f || s.o2Volts > 1.25f -> SensorHealth.FAULT
-            s.engineRunning && s.coolantC >= 65f && o2Span >= 0f && o2Span < 0.08f -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
-        }
-        reports += SensorReport(
+        } else -1f
+        reports += evalNumeric(
             id = "o2",
-            nameTh = "ออกซิเจนไอเสีย",
-            shortCode = "O2",
-            status = o2Status,
-            valueText = "%.3f".format(s.o2Volts),
+            copyKey = "o2",
+            shortCode = "O2 Volt",
+            group = SensorGroup.FUEL_EXHAUST,
+            value = if (live) s.o2Volts else null,
             unit = "V",
-            normalRangeText = "0.10–0.90 V (แกว่งขึ้นลง)",
-            normalizedRatio = (s.o2Volts / 1.0f).coerceIn(0f, 1f),
-            summaryTh = when (o2Status) {
-                SensorHealth.NORMAL -> "สัญญาณ O2 ตอบสนองปกติ"
-                SensorHealth.DEGRADED -> "สัญญาณ O2 แกว่งช้าหรือค้างนิ่ง อาจเริ่มเสื่อมหรือเขม่าเกาะ"
-                SensorHealth.FAULT -> "แรงดันเกินช่วงมาตรฐาน เสี่ยงสายช็อตหรือเซ็นเซอร์เสีย"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "อุ่นเครื่องให้ถึง ~70°C แล้วเร่งเบาๆ สังเกตว่าตัวเลขขยับข้าม 0.2V ↔ 0.7V หรือไม่",
-            saveCostTipTh = "เช็กหัวเทียนและไส้กรองอากาศก่อนเปลี่ยนเซ็นเซอร์ O2 ตัวใหม่"
-        )
-
-        // 6. Battery / Charging
-        val voltStatus = when {
-            s.voltage < 11.4f || s.voltage > 15.5f -> SensorHealth.FAULT
-            (!s.engineRunning && s.voltage < 12.2f) || (s.engineRunning && s.voltage < 12.9f) -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
+            ratioMax = 1.0f,
+            formatter = { "%.3f".format(it) }
+        ) { v ->
+            when {
+                v < 0f || v > 1.25f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "แรงดันเกินช่วงมาตรฐาน เสี่ยงสายช็อต",
+                    "Voltage out of range — check for shorted wire"
+                )
+                s.engineRunning && (s.engineTempC ?: 0f) >= 65f && o2Span in 0f..0.08f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "สัญญาณแกว่งช้าหรือค้างนิ่ง เริ่มเสื่อม/เขม่าเกาะ",
+                    "Sluggish or flat O2 signal — aging or carbon-fouled"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "สัญญาณ O2 ตอบสนองปกติ",
+                    "O2 sensor responding normally"
+                )
+            }
         }
-        reports += SensorReport(
+
+        reports += evalSwitch(
+            id = "fpump",
+            copyKey = "fpump",
+            shortCode = "Fuel Pump",
+            group = SensorGroup.FUEL_EXHAUST,
+            state = if (live) s.fuelPumpOn else null,
+            trueText = "ON",
+            falseText = "OFF"
+        ) { on ->
+            if (!on && s.engineRunning) {
+                EvalOutcome(
+                    SensorHealth.FAULT,
+                    "เครื่องติดแต่สถานะปั๊มติ๊ก OFF ตรวจรีเลย์",
+                    "Pump reports OFF while engine runs — check relay"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    if (on) "รีเลย์สั่งจ่ายไฟให้ปั๊มติ๊กปกติ" else "ตัดไฟปั๊มตามเงื่อนไขกล่อง",
+                    if (on) "Fuel pump relay energized normally" else "Pump paused by ECU logic"
+                )
+            }
+        }
+
+        // ==================== GROUP 4: TEMP / POWER ====================
+        reports += evalNumeric(
+            id = "ect",
+            copyKey = "ect",
+            shortCode = "Suhu Mesin",
+            group = SensorGroup.TEMP_POWER,
+            value = if (live) s.engineTempC else null,
+            unit = "°C",
+            ratioMax = 130f,
+            formatter = { "%.0f".format(it) }
+        ) { t ->
+            when {
+                t <= -30f || t >= 128f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "อ่านค่าสุดสเกล (สายขาดหรือช็อตลงกราวด์)",
+                    "Extreme reading — open or shorted circuit"
+                )
+                t >= 106f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "เครื่องเริ่มร้อนสูง ควรเช็กพัดลม/น้ำหล่อเย็น",
+                    "Running hot — inspect fan and coolant level"
+                )
+                s.engineRunning && t < 45f -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "อุณหภูมิขึ้นช้า อาจต้องอุ่นเครื่องเพิ่ม",
+                    "Warming up slowly — let engine reach temp"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "อุณหภูมิทำงานอยู่ในช่วงเหมาะสม",
+                    "Operating temperature looks healthy"
+                )
+            }
+        }
+
+        reports += evalNumeric(
+            id = "ect_v",
+            copyKey = "ect_v",
+            shortCode = "EOT/ECT V",
+            group = SensorGroup.TEMP_POWER,
+            value = if (live) s.ectVolt else null,
+            unit = "V",
+            ratioMax = 5f,
+            formatter = { "%.2f".format(it) }
+        ) { v ->
+            if (v < 0.15f || v > 4.85f) {
+                EvalOutcome(
+                    SensorHealth.FAULT,
+                    "สายขาดวงจรหรือช็อตลงกราวด์",
+                    "Open circuit or short to ground"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "แรงดันเซ็นเซอร์ความร้อนปกติ",
+                    "Temperature sensor voltage is normal"
+                )
+            }
+        }
+
+        reports += evalNumeric(
             id = "volt",
-            nameTh = "แบตเตอรี่และไฟชาร์จ",
-            shortCode = "BAT",
-            status = voltStatus,
-            valueText = "%.2f".format(s.voltage),
+            copyKey = "volt",
+            shortCode = "Baterai",
+            group = SensorGroup.TEMP_POWER,
+            value = if (live) s.voltage else null,
             unit = "V",
-            normalRangeText = "ดับ 12.4–12.8 / ติดเครื่อง 13.2–14.8 V",
-            normalizedRatio = ((s.voltage - 10f) / 6f).coerceIn(0f, 1f),
-            summaryTh = when (voltStatus) {
-                SensorHealth.NORMAL -> "แรงดันแบตและระบบชาร์จปกติ"
-                SensorHealth.DEGRADED -> if (s.engineRunning) "ไฟชาร์จค่อนข้างต่ำ ควรเช็กแผ่นชาร์จ/มัดไฟ" else "แบตเริ่มอ่อน ควรชาร์จฟื้นฟู"
-                SensorHealth.FAULT -> if (s.voltage > 15.5f) "ไฟชาร์จสูงเกิน! เสี่ยงกล่อง ECU เสียหาย" else "ไฟแบตต่ำมาก สตาร์ทติดยาก"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "ดูค่าในหน้านี้ทั้งตอนดับเครื่องและตอนเร่ง 3,000 RPM ช่วยแยกแบตเสื่อมกับแผ่นชาร์จได้ทันที",
-            saveCostTipTh = "ขัดขั้วแบตและตรวจสายกราวด์ก่อนเปลี่ยนแบตใหม่"
-        )
-
-        // 7. Fuel Trim (STFT/LTFT)
-        val trimMax = maxOf(abs(s.trimStPct), abs(s.trimLtPct))
-        val trimStatus = when {
-            trimMax >= 22f -> SensorHealth.FAULT
-            trimMax >= 10f -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
+            ratioMax = 16f,
+            formatter = { "%.2f".format(it) }
+        ) { v ->
+            when {
+                v < 11.4f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ไฟแบตต่ำมาก สตาร์ทติดยาก",
+                    "Battery critically low — hard start likely"
+                )
+                v > 15.5f -> EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ไฟชาร์จสูงเกิน! เสี่ยงกล่อง ECU เสียหาย",
+                    "Overcharging! Risk of ECU damage"
+                )
+                (!s.engineRunning && v < 12.2f) || (s.engineRunning && v < 12.9f) -> EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "แบตอ่อนหรือระบบชาร์จเริ่มจ่ายไฟต่ำ",
+                    "Weak battery or low charging output"
+                )
+                else -> EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "แรงดันแบตและไฟชาร์จปกติ",
+                    "Battery and charging voltage are healthy"
+                )
+            }
         }
-        reports += SensorReport(
-            id = "trim",
-            nameTh = "การปรับจ่ายน้ำมัน",
-            shortCode = "STFT/LTFT",
-            status = trimStatus,
-            valueText = "%+.1f / %+.1f".format(s.trimStPct, s.trimLtPct),
-            unit = "%",
-            normalRangeText = "-10 ถึง +10%",
-            normalizedRatio = ((s.trimStPct + 25f) / 50f).coerceIn(0f, 1f),
-            summaryTh = when (trimStatus) {
-                SensorHealth.NORMAL -> "ส่วนผสมอากาศ–น้ำมันสมดุลดี"
-                SensorHealth.DEGRADED -> if (s.trimStPct > 0) "กล่องกำลังเพิ่มน้ำมัน (อากาศเกิน/กรอง/หัวฉีด)" else "กล่องกำลังลดน้ำมัน (ส่วนผสมหนา)"
-                SensorHealth.FAULT -> "ค่าชดเชยน้ำมันเพี้ยนสูงมาก ควรตรวจรั่ว/แรงดันปั๊มติ๊ก"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "อ่านค่านี้ร่วมกับ O2 และ MAP เพื่อวินิจฉัยว่ารถกินน้ำมันหรือสะดุดจากสาเหตุใดโดยไม่ต้องถอดมั่ว",
-            saveCostTipTh = "เช็กยางคอหลีดและกรองอากาศก่อนเปลี่ยนหัวฉีด"
-        )
 
-        // 8. CKP / RPM
-        val ckpStatus = when {
-            s.engineRunning && s.rpm <= 100f -> SensorHealth.FAULT
-            s.engineRunning && s.rpm > 0f && s.rpm < 950f -> SensorHealth.DEGRADED
-            else -> SensorHealth.NORMAL
+        // ==================== GROUP 5: SWITCHES / SAFETY ====================
+        reports += evalSwitch(
+            id = "stand",
+            copyKey = "stand",
+            shortCode = "Switch Stand",
+            group = SensorGroup.SWITCH_SAFETY,
+            state = if (live) s.sideStandDown else null,
+            trueText = "ON",
+            falseText = "OFF"
+        ) { down ->
+            if (down) {
+                EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "ขาตั้งข้างยังลงอยู่ — ระบบจะตัดสตาร์ท/ตัดไฟเครื่อง",
+                    "Side stand is DOWN — starter/ignition cutout active"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "สวิตช์ขาตั้งเก็บขึ้นปกติ พร้อมสตาร์ท",
+                    "Side stand stowed — ready to start"
+                )
+            }
         }
-        reports += SensorReport(
-            id = "ckp",
-            nameTh = "สัญญาณรอบเครื่อง",
-            shortCode = "CKP/RPM",
-            status = ckpStatus,
-            valueText = "%.0f".format(s.rpm),
-            unit = "RPM",
-            normalRangeText = "เดินเบา 1,200–1,800 RPM",
-            normalizedRatio = (s.rpm / 12000f).coerceIn(0f, 1f),
-            summaryTh = when (ckpStatus) {
-                SensorHealth.NORMAL -> if (s.engineRunning) "รอบเครื่องเสถียร สัญญาณ CKP ปกติ" else "พร้อมรับสัญญาณเมื่อสตาร์ท"
-                SensorHealth.DEGRADED -> "รอบเดินเบาต่ำกว่าเกณฑ์ อาจใกล้ดับ"
-                SensorHealth.FAULT -> "เครื่องติดแต่ไม่มีสัญญาณรอบ ตรวจปลั๊ก CKP"
-                SensorHealth.WAITING -> "รอข้อมูล"
-            },
-            checkNoDisassemblyTh = "ดูกราฟไดโน่ตอนเร่งเบาๆ หากกราฟขาดเป็นฟันปลาแสดงว่าสัญญาณ CKP/หัวเทียนสะดุด",
-            saveCostTipTh = "เช็กขั้วปลั๊ก CKP ข้างแคร้งก่อนรื้อฝาจานไฟ"
-        )
+
+        reports += evalSwitch(
+            id = "starter",
+            copyKey = "starter",
+            shortCode = "Starter",
+            group = SensorGroup.SWITCH_SAFETY,
+            state = if (live) s.starterSwitchOn else null,
+            trueText = "ON",
+            falseText = "OFF"
+        ) { pressed ->
+            if (pressed && s.engineRunning) {
+                EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "เครื่องติดแล้วแต่ปุ่มสตาร์ทยังขึ้น ON — อาจค้าง",
+                    "Starter button still reads ON while running — may be stuck"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    if (pressed) "รับสัญญาณปุ่มสตาร์ทปกติ" else "ปล่อยปุ่มสตาร์ทปกติ",
+                    if (pressed) "Starter button input detected" else "Starter button released normally"
+                )
+            }
+        }
+
+        reports += evalSwitch(
+            id = "relay_starter",
+            copyKey = "relay_starter",
+            shortCode = "Relay Starter",
+            group = SensorGroup.SWITCH_SAFETY,
+            state = if (live) s.relayStarterOn else null,
+            trueText = "ON",
+            falseText = "OFF"
+        ) { on ->
+            if (on && s.engineRunning) {
+                EvalOutcome(
+                    SensorHealth.DEGRADED,
+                    "รีเลย์สตาร์ทค้างขณะเครื่องติด ควรหยุดเช็ก",
+                    "Starter relay stuck ON while running — inspect immediately"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    if (on) "กล่องสั่งงานรีเลย์สตาร์ทปกติ" else "สถานะรีเลย์ปกติ",
+                    if (on) "ECU engaging starter relay normally" else "Starter relay standing by"
+                )
+            }
+        }
+
+        reports += evalSwitch(
+            id = "mil",
+            copyKey = "mil",
+            shortCode = "MIL Indikator",
+            group = SensorGroup.SWITCH_SAFETY,
+            state = if (live) s.milOn else null,
+            trueText = "ON",
+            falseText = "OFF"
+        ) { on ->
+            if (on) {
+                EvalOutcome(
+                    SensorHealth.FAULT,
+                    "ไฟเครื่องติด — เปิดแท็บโค้ดปัญหาเพื่ออ่านรหัส",
+                    "MIL is ON — open the DTC tab to read stored codes"
+                )
+            } else {
+                EvalOutcome(
+                    SensorHealth.NORMAL,
+                    "ไม่พบการสั่งเปิดไฟเตือนเครื่องยนต์",
+                    "No check-engine alert commanded"
+                )
+            }
+        }
 
         return reports
     }
 
     fun evaluateEbikeSensors(s: EbikeSensorSnapshot): List<SensorReport> {
-        if (!s.isConnected || !s.hasReceivedData) {
-            return listOf(
-                waitingReport("pack_v", "แรงดันแบตเตอรี่แพ็ก", "PACK V", "V", "ใกล้เคียง ${s.nominalVoltage.toInt()}V", "เช็กแรงดันตกขณะบิดเทสบนขาตั้งคู่ ช่วยแยกแบตเสื่อมออกจากกล่อง"),
-                waitingReport("amp", "กระแสโหลดมอเตอร์", "CURRENT", "A", "0–45 A", "หากล้อฝืดหรือเบรกสีจาน กระแสขณะหมุนตัวเปล่าจะสูงผิดปกติ"),
-                waitingReport("soc", "ความจุแบตเตอรี่", "SOC", "%", "20–100%", "ดูควบคู่กับแรงดัน เพื่อกันปัญหา BMS รายงาน % เพี้ยน"),
-                waitingReport("thr_e", "คันเร่งฮอลล์", "THROTTLE", "V/%", "0.8–4.2 V", "ปล่อยควรใกล้ 0% / บิดสุดใกล้ 100% โดยไม่กระโดด"),
-                waitingReport("hall", "ฮอลล์มอเตอร์", "HALL", "สัญญาณ", "OK", "ตรวจได้โดยไม่ต้องผ่าดุมมอเตอร์ เพียงหมุนล้อหลังเบาๆ"),
-                waitingReport("tmot", "อุณหภูมิมอเตอร์", "T-MOT", "°C", "20–75°C", "หากร้อนเกิน 85°C ควรพักเครื่องและเช็กความฝืดล้อ"),
-                waitingReport("tctrl", "อุณหภูมิกล่องคอนโทรล", "T-CTRL", "°C", "20–65°C", "กล่องร้อนจัดมักมาจากขั้วสายเฟสหลวมหรือโอเวอร์โหลด"),
-                waitingReport("brake", "สวิตช์ตัดไฟเบรก", "BRAKE", "สถานะ", "OFF", "หากไม่กำเบรกแต่ขึ้น ON รถจะบิดไม่ไปทันที")
-            )
-        }
-
-        val reports = mutableListOf<SensorReport>()
+        val live = s.isConnected && s.hasReceivedData
         val nom = s.nominalVoltage.coerceAtLeast(36f)
         val sag = if (s.voltageSamples.size >= 4) {
             (s.voltageSamples.maxOrNull() ?: 0f) - (s.voltageSamples.minOrNull() ?: 0f)
         } else 0f
+        val packRange = "%.0f–%.0f V".format(nom * 0.88f, nom * 1.20f)
 
-        // 1. Pack Voltage
-        val pv = s.packVoltage
-        reports += if (pv == null) {
-            waitingReport("pack_v", "แรงดันแบตเตอรี่แพ็ก", "PACK V", "V", "ใกล้เคียง ${nom.toInt()}V", "รอบอร์ดส่งค่า V=...")
-        } else {
-            val st = when {
-                pv < nom * 0.78f || pv > nom * 1.24f -> SensorHealth.FAULT
-                pv < nom * 0.88f || sag > nom * 0.12f -> SensorHealth.DEGRADED
-                else -> SensorHealth.NORMAL
-            }
-            SensorReport(
+        return listOf(
+            evalNumeric(
                 id = "pack_v",
-                nameTh = "แรงดันแบตเตอรี่แพ็ก",
+                copyKey = "pack_v",
                 shortCode = "PACK V",
-                status = st,
-                valueText = "%.1f".format(pv),
+                group = SensorGroup.EBIKE_POWER,
+                value = if (live) s.packVoltage else null,
                 unit = "V",
-                normalRangeText = "%.0f–%.0f V".format(nom * 0.88f, nom * 1.20f),
-                normalizedRatio = ((pv - nom * 0.7f) / (nom * 0.55f)).coerceIn(0f, 1f),
-                summaryTh = when (st) {
-                    SensorHealth.NORMAL -> "แรงดันแบตแพ็กเสถียรดี"
-                    SensorHealth.DEGRADED -> if (sag > nom * 0.12f) "แรงดันตกวูบขณะโหลด (${"%.1f".format(sag)}V) เซลล์อาจเริ่มเสื่อม" else "แรงดันต่ำ ควรชาร์จแบต"
-                    SensorHealth.FAULT -> "แรงดันต่ำหรือสูงเกินพิกัด เสี่ยง BMS ตัดการทำงาน"
-                    SensorHealth.WAITING -> "รอข้อมูล"
-                },
-                checkNoDisassemblyTh = "บิดเทสบนขาตั้งคู่แล้วดูว่าแรงดันตกเกิน 5–7V หรือไม่โดยไม่ต้องแกะกล่องแบต",
-                saveCostTipTh = "เช็กเบรกเกอร์และขั้วต่อหลักก่อนตัดสินใจเปลี่ยนแบตยกแพ็ก"
-            )
-        }
-
-        // 2. Current
-        val amp = s.currentAmp
-        reports += if (amp == null) {
-            waitingReport("amp", "กระแสโหลดมอเตอร์", "CURRENT", "A", "0–45 A", "รอบอร์ดส่งค่า I=...")
-        } else {
-            val st = when {
-                abs(amp) > 65f -> SensorHealth.FAULT
-                abs(amp) > 45f -> SensorHealth.DEGRADED
-                else -> SensorHealth.NORMAL
-            }
-            SensorReport(
+                ratioMax = nom * 1.25f,
+                formatter = { "%.1f".format(it) },
+                overrideRangeTh = packRange,
+                overrideRangeEn = packRange
+            ) { pv ->
+                when {
+                    pv < nom * 0.78f || pv > nom * 1.24f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "แรงดันหลุดพิกัด เสี่ยง BMS ตัดการทำงาน",
+                        "Pack voltage outside limits — BMS cutoff risk"
+                    )
+                    pv < nom * 0.88f || sag > nom * 0.12f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "แรงดันตกวูบขณะโหลด เซลล์อาจเริ่มเสื่อม",
+                        "Heavy voltage sag under load — aging cells likely"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "แรงดันแบตแพ็กเสถียรดี",
+                        "Battery pack voltage looks stable"
+                    )
+                }
+            },
+            evalNumeric(
                 id = "amp",
-                nameTh = "กระแสโหลดมอเตอร์",
+                copyKey = "amp",
                 shortCode = "CURRENT",
-                status = st,
-                valueText = "%.1f".format(amp),
+                group = SensorGroup.EBIKE_POWER,
+                value = if (live) s.currentAmp else null,
                 unit = "A",
-                normalRangeText = "0–45 A",
-                normalizedRatio = (abs(amp) / 70f).coerceIn(0f, 1f),
-                summaryTh = when (st) {
-                    SensorHealth.NORMAL -> "การดึงกระแสอยู่ในช่วงปลอดภัย"
-                    SensorHealth.DEGRADED -> "กระแสค่อนข้างสูง เช็กเบรกสีจาน/ลูกปืนล้อ"
-                    SensorHealth.FAULT -> "กระแสสูงผิดปกติ ระวังขั้วสายเฟสช็อตหรือมอเตอร์ติด"
-                    SensorHealth.WAITING -> "รอข้อมูล"
-                },
-                checkNoDisassemblyTh = "เปรียบเทียบกระแสขณะหมุนตัวเปล่าบนขาตั้งคู่ (ปกติควรต่ำกว่า ~3A)",
-                saveCostTipTh = "หล่อลื่นลูกปืนล้อและตั้งเบรกไม่ให้สี ช่วยประหยัดไฟและถนอมกล่อง"
-            )
-        }
-
-        // 3. SOC
-        val soc = s.socPct
-        reports += if (soc == null) {
-            waitingReport("soc", "ความจุแบตเตอรี่", "SOC", "%", "20–100%", "รอบอร์ดส่งค่า SOC=...")
-        } else {
-            val st = when {
-                soc < 10f -> SensorHealth.FAULT
-                soc < 25f -> SensorHealth.DEGRADED
-                else -> SensorHealth.NORMAL
-            }
-            SensorReport(
+                ratioMax = 70f,
+                formatter = { "%.1f".format(it) }
+            ) { amp ->
+                when {
+                    abs(amp) > 65f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "กระแสสูงผิดปกติ ระวังสายเฟสช็อต",
+                        "Dangerously high current — check for phase short"
+                    )
+                    abs(amp) > 45f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "กระแสสูง เช็กเบรกสีจาน/ลูกปืนล้อ",
+                        "High load current — check brake drag or bearings"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "การดึงกระแสอยู่ในช่วงปลอดภัย",
+                        "Current draw within safe range"
+                    )
+                }
+            },
+            evalNumeric(
                 id = "soc",
-                nameTh = "ความจุแบตเตอรี่",
+                copyKey = "soc",
                 shortCode = "SOC",
-                status = st,
-                valueText = "%.0f".format(soc),
+                group = SensorGroup.EBIKE_POWER,
+                value = if (live) s.socPct else null,
                 unit = "%",
-                normalRangeText = "25–100%",
-                normalizedRatio = (soc / 100f).coerceIn(0f, 1f),
-                summaryTh = when (st) {
-                    SensorHealth.NORMAL -> "ระดับแบตพร้อมใช้งาน"
-                    SensorHealth.DEGRADED -> "แบตใกล้หมด แนะนำชาร์จก่อนเทสโหลดหนัก"
-                    SensorHealth.FAULT -> "แบตต่ำมาก เสี่ยงแรงดันตกจนกล่องตัด"
-                    SensorHealth.WAITING -> "รอข้อมูล"
-                },
-                checkNoDisassemblyTh = "เทียบ % แบตกับค่าแรงดัน PACK V เพื่อตรวจว่า BMS อ่านเพี้ยนหรือไม่",
-                saveCostTipTh = "อย่าปล่อยแบตต่ำกว่า 15% บ่อย ช่วยยืดอายุแบตลูกค้า"
-            )
-        }
-
-        // 4. Throttle Hall
-        val thrPct = s.throttlePct
-        val thrV = s.throttleVolt
-        reports += if (thrPct == null && thrV == null) {
-            waitingReport("thr_e", "คันเร่งฮอลล์", "THROTTLE", "V/%", "0.8–4.2 V", "รอบอร์ดส่งค่า THR=...")
-        } else {
-            val st = when {
-                thrV != null && (thrV < 0.3f || thrV > 4.8f) -> SensorHealth.FAULT
-                thrPct != null && (thrPct < 0f || thrPct > 100f) -> SensorHealth.FAULT
-                else -> SensorHealth.NORMAL
-            }
-            val valStr = if (thrV != null) "%.2f V".format(thrV) else "%.0f".format(thrPct ?: 0f)
-            SensorReport(
+                ratioMax = 100f,
+                formatter = { "%.0f".format(it) }
+            ) { soc ->
+                when {
+                    soc < 10f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "แบตต่ำมาก เสี่ยงแรงดันตกจนกล่องตัด",
+                        "Very low charge — controller undervoltage risk"
+                    )
+                    soc < 25f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "แบตใกล้หมด แนะนำชาร์จก่อนเทส",
+                        "Low battery — charge before load testing"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "ระดับแบตพร้อมใช้งาน",
+                        "Battery charge level ready"
+                    )
+                }
+            },
+            evalNumeric(
                 id = "thr_e",
-                nameTh = "คันเร่งฮอลล์",
+                copyKey = "thr_e",
                 shortCode = "THROTTLE",
-                status = st,
-                valueText = valStr,
-                unit = if (thrV != null) "" else "%",
-                normalRangeText = "0.8–4.2 V / 0–100%",
-                normalizedRatio = ((thrPct ?: 0f) / 100f).coerceIn(0f, 1f),
-                summaryTh = when (st) {
-                    SensorHealth.NORMAL -> "สัญญาณคันเร่งฮอลล์ปกติ"
-                    SensorHealth.FAULT -> "แรงดันคันเร่งหลุดช่วง เสี่ยงสายขาดหรือฮอลล์เสีย"
-                    SensorHealth.DEGRADED -> "สัญญาณเริ่มเพี้ยน"
-                    SensorHealth.WAITING -> "รอข้อมูล"
-                },
-                checkNoDisassemblyTh = "บิดคันเร่งช้าๆ โดยไม่ต้องแกะหัวรถ หากค่าไม่ขยับให้เช็กสายที่คอแฮนด์",
-                saveCostTipTh = "เปลี่ยนเฉพาะชุดคันเร่งราคาถูกได้ ไม่ต้องเปลี่ยนกล่องคอนโทรล"
-            )
-        }
-
-        // 5. Hall sensor
-        val hallOk = s.hallOk
-        reports += if (hallOk == null) {
-            waitingReport("hall", "ฮอลล์มอเตอร์", "HALL", "สัญญาณ", "OK", "รอบอร์ดส่งค่า HALL=OK/ERR")
-        } else {
-            val st = if (hallOk) SensorHealth.NORMAL else SensorHealth.FAULT
-            SensorReport(
+                group = SensorGroup.EBIKE_DRIVE,
+                value = if (live) (s.throttleVolt ?: s.throttlePct) else null,
+                unit = if (s.throttleVolt != null) "V" else "%",
+                ratioMax = if (s.throttleVolt != null) 5f else 100f,
+                formatter = { if (s.throttleVolt != null) "%.2f".format(it) else "%.0f".format(it) }
+            ) { v ->
+                val fault = if (s.throttleVolt != null) (v < 0.3f || v > 4.8f) else (v < 0f || v > 100f)
+                if (fault) {
+                    EvalOutcome(
+                        SensorHealth.FAULT,
+                        "แรงดันคันเร่งหลุดช่วง เสี่ยงสายขาดหรือฮอลล์เสีย",
+                        "Throttle signal out of range — check wire or hall sensor"
+                    )
+                } else {
+                    EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "สัญญาณคันเร่งฮอลล์ปกติ",
+                        "Hall throttle signal looks healthy"
+                    )
+                }
+            },
+            evalSwitch(
                 id = "hall",
-                nameTh = "ฮอลล์มอเตอร์",
+                copyKey = "hall",
                 shortCode = "HALL",
-                status = st,
-                valueText = if (hallOk) "OK" else "ERR",
-                unit = "",
-                normalRangeText = "OK (สัญญาณครบ 3 เฟส)",
-                normalizedRatio = if (hallOk) 1f else 0.1f,
-                summaryTh = if (hallOk) "เซ็นเซอร์ฮอลล์ทั้ง 3 เฟสตอบสนองปกติ" else "พบความผิดปกติของฮอลล์มอเตอร์",
-                checkNoDisassemblyTh = "เช็กปลั๊กฮอลล์ 5 พินสีแดง/ดำ/เหลือง/เขียว/น้ำเงินก่อนผ่าดุมมอเตอร์",
-                saveCostTipTh = "บ่อยครั้งเกิดจากน้ำเข้าปลั๊กหรือขั้วหลวมเท่านั้น"
-            )
-        }
-
-        // 6. Motor Temp
-        val tMot = s.motorTempC
-        reports += if (tMot == null) {
-            waitingReport("tmot", "อุณหภูมิมอเตอร์", "T-MOT", "°C", "20–75°C", "รอบอร์ดส่งค่า TMOT=...")
-        } else {
-            val st = when {
-                tMot >= 100f || tMot <= -20f -> SensorHealth.FAULT
-                tMot >= 78f -> SensorHealth.DEGRADED
-                else -> SensorHealth.NORMAL
-            }
-            SensorReport(
+                group = SensorGroup.EBIKE_DRIVE,
+                state = if (live) s.hallOk else null,
+                trueText = "OK",
+                falseText = "ERR"
+            ) { ok ->
+                if (ok) {
+                    EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "เซ็นเซอร์ฮอลล์ทั้ง 3 เฟสตอบสนองปกติ",
+                        "All 3 motor hall phases responding normally"
+                    )
+                } else {
+                    EvalOutcome(
+                        SensorHealth.FAULT,
+                        "พบความผิดปกติของฮอลล์มอเตอร์",
+                        "Motor hall sensor fault detected"
+                    )
+                }
+            },
+            evalNumeric(
                 id = "tmot",
-                nameTh = "อุณหภูมิมอเตอร์",
+                copyKey = "tmot",
                 shortCode = "T-MOT",
-                status = st,
-                valueText = "%.0f".format(tMot),
+                group = SensorGroup.TEMP_POWER,
+                value = if (live) s.motorTempC else null,
                 unit = "°C",
-                normalRangeText = "20–75°C",
-                normalizedRatio = (tMot / 110f).coerceIn(0f, 1f),
-                summaryTh = when (st) {
-                    SensorHealth.NORMAL -> "ความร้อนมอเตอร์ปกติ"
-                    SensorHealth.DEGRADED -> "มอเตอร์เริ่มร้อนสูง ควรพักก่อนเร่งต่อ"
-                    SensorHealth.FAULT -> "ร้อนเกินพิกัดหรือเซ็นเซอร์เทอร์มิสเตอร์ผิดปกติ"
-                    SensorHealth.WAITING -> "รอข้อมูล"
-                },
-                checkNoDisassemblyTh = "เช็กค่าก่อนใช้งานว่าตรงกับอุณหภูมิห้องไหมเพื่อแยกเซ็นเซอร์เพี้ยนออกจากเครื่องร้อนจริง",
-                saveCostTipTh = "ตรวจลมยางและเบรกไม่ให้ฝืด ช่วยลดความร้อนมอเตอร์"
-            )
-        }
-
-        // 7. Controller Temp
-        val tCtrl = s.controllerTempC
-        reports += if (tCtrl == null) {
-            waitingReport("tctrl", "อุณหภูมิกล่องคอนโทรล", "T-CTRL", "°C", "20–65°C", "รอบอร์ดส่งค่า TCTRL=...")
-        } else {
-            val st = when {
-                tCtrl >= 90f || tCtrl <= -20f -> SensorHealth.FAULT
-                tCtrl >= 68f -> SensorHealth.DEGRADED
-                else -> SensorHealth.NORMAL
-            }
-            SensorReport(
+                ratioMax = 110f,
+                formatter = { "%.0f".format(it) }
+            ) { t ->
+                when {
+                    t >= 100f || t <= -20f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "ร้อนเกินพิกัดหรือเซ็นเซอร์เทอร์มิสเตอร์ผิดปกติ",
+                        "Overtemp limit or thermistor fault"
+                    )
+                    t >= 78f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "มอเตอร์เริ่มร้อนสูง ควรพักก่อนเร่งต่อ",
+                        "Motor running hot — let it cool before pushing"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "ความร้อนมอเตอร์ปกติ",
+                        "Motor temperature looks normal"
+                    )
+                }
+            },
+            evalNumeric(
                 id = "tctrl",
-                nameTh = "อุณหภูมิกล่องคอนโทรล",
+                copyKey = "tctrl",
                 shortCode = "T-CTRL",
-                status = st,
-                valueText = "%.0f".format(tCtrl),
+                group = SensorGroup.TEMP_POWER,
+                value = if (live) s.controllerTempC else null,
                 unit = "°C",
-                normalRangeText = "20–65°C",
-                normalizedRatio = (tCtrl / 100f).coerceIn(0f, 1f),
-                summaryTh = when (st) {
-                    SensorHealth.NORMAL -> "ความร้อนกล่องคอนโทรลปกติ"
-                    SensorHealth.DEGRADED -> "กล่องเริ่มร้อน ควรเช็กการระบายอากาศและขั้วสาย"
-                    SensorHealth.FAULT -> "กล่องร้อนเกินพิกัด เสี่ยง MOSFET เสียหาย"
-                    SensorHealth.WAITING -> "รอข้อมูล"
-                },
-                checkNoDisassemblyTh = "ดูอุณหภูมิสดขณะเทสโหลดโดยไม่ต้องเปิดฝาครอบใต้เบาะ",
-                saveCostTipTh = "ขันน็อตขั้วสายแบตและสายเฟสให้แน่นเพื่อลดความร้อนสะสม"
-            )
-        }
-
-        // 8. Brake Cutoff Switch
-        val brake = s.brakeActive
-        reports += if (brake == null) {
-            waitingReport("brake", "สวิตช์ตัดไฟเบรก", "BRAKE", "สถานะ", "OFF", "รอบอร์ดส่งค่า BRAKE=0/1")
-        } else {
-            val st = if (brake) SensorHealth.DEGRADED else SensorHealth.NORMAL
-            SensorReport(
+                ratioMax = 100f,
+                formatter = { "%.0f".format(it) }
+            ) { t ->
+                when {
+                    t >= 90f || t <= -20f -> EvalOutcome(
+                        SensorHealth.FAULT,
+                        "กล่องร้อนเกินพิกัด เสี่ยง MOSFET เสียหาย",
+                        "Controller overheating — MOSFET damage risk"
+                    )
+                    t >= 68f -> EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "กล่องเริ่มร้อน เช็กการระบายอากาศและขั้วสาย",
+                        "Controller warm — check cooling and wire joints"
+                    )
+                    else -> EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "ความร้อนกล่องคอนโทรลปกติ",
+                        "Controller temperature is normal"
+                    )
+                }
+            },
+            evalSwitch(
                 id = "brake",
-                nameTh = "สวิตช์ตัดไฟเบรก",
+                copyKey = "brake",
                 shortCode = "BRAKE",
-                status = st,
-                valueText = if (brake) "ON" else "OFF",
-                unit = "",
-                normalRangeText = "OFF (เมื่อปล่อยมือเบรก)",
-                normalizedRatio = if (brake) 1f else 0f,
-                summaryTh = if (brake) "กำลังตัดไฟเบรกอยู่ — หากปล่อยเบรกแล้วแสดงว่าสวิตช์ค้าง" else "สวิตช์เบรกปล่อยสนิท พร้อมส่งกำลัง",
-                checkNoDisassemblyTh = "ลองบีบ–ปล่อยมือเบรกซ้ายและขวาแล้วดูว่าสถานะสลับ ON/OFF ตามมือจริงหรือไม่",
-                saveCostTipTh = "เช็กสวิตช์เบรกก่อนรื้อกล่อง — เป็นสาเหตุยอดฮิตที่รถไฟฟ้าบิดไม่ไป"
-            )
-        }
-
-        return reports
+                group = SensorGroup.SWITCH_SAFETY,
+                state = if (live) s.brakeActive else null,
+                trueText = "ON",
+                falseText = "OFF"
+            ) { active ->
+                if (active) {
+                    EvalOutcome(
+                        SensorHealth.DEGRADED,
+                        "กำลังตัดไฟเบรก — หากปล่อยแล้วแสดงว่าสวิตช์ค้าง",
+                        "Brake cutoff active — if levers released, switch is stuck"
+                    )
+                } else {
+                    EvalOutcome(
+                        SensorHealth.NORMAL,
+                        "สวิตช์เบรกปล่อยสนิท พร้อมส่งกำลัง",
+                        "Brake levers released — drive enabled"
+                    )
+                }
+            }
+        )
     }
 
-    private fun waitingReport(
+    private fun evalNumeric(
         id: String,
-        nameTh: String,
+        copyKey: String,
         shortCode: String,
+        group: SensorGroup,
+        value: Float?,
         unit: String,
-        rangeText: String,
-        tipTh: String
-    ) = SensorReport(
-        id = id,
-        nameTh = nameTh,
-        shortCode = shortCode,
-        status = SensorHealth.WAITING,
-        valueText = "--",
-        unit = unit,
-        normalRangeText = rangeText,
-        normalizedRatio = null,
-        summaryTh = "รอเชื่อมต่อ Bluetooth SPP เพื่ออ่านค่าจริง",
-        checkNoDisassemblyTh = tipTh,
-        saveCostTipTh = "วิเคราะห์จากค่าสดก่อนรื้อชุดสี ช่วยลดความเสี่ยงแฟริ่งแตกหัก"
-    )
+        ratioMax: Float,
+        formatter: (Float) -> String,
+        overrideRangeTh: String? = null,
+        overrideRangeEn: String? = null,
+        evaluator: (Float) -> EvalOutcome
+    ): SensorReport {
+        val copy = SensorTextCatalog[copyKey]
+        val rangeTh = overrideRangeTh ?: copy.normalRangeTh
+        val rangeEn = overrideRangeEn ?: copy.normalRangeEn
+        if (value == null) {
+            return SensorReport(
+                id = id,
+                nameTh = copy.nameTh,
+                nameEn = copy.nameEn,
+                shortCode = shortCode,
+                group = group,
+                status = SensorHealth.WAITING,
+                valueText = "--",
+                unit = unit,
+                normalRangeText = rangeTh,
+                normalRangeEn = rangeEn,
+                normalizedRatio = null,
+                summaryTh = "รอรับค่าจริงจาก Bluetooth SPP",
+                summaryEn = "Waiting for live value over Bluetooth SPP",
+                checkNoDisassemblyTh = copy.checkTh,
+                checkNoDisassemblyEn = copy.checkEn,
+                saveCostTipTh = copy.saveTipTh,
+                saveCostTipEn = copy.saveTipEn
+            )
+        }
+        val out = evaluator(value)
+        return SensorReport(
+            id = id,
+            nameTh = copy.nameTh,
+            nameEn = copy.nameEn,
+            shortCode = shortCode,
+            group = group,
+            status = out.status,
+            valueText = formatter(value),
+            unit = unit,
+            normalRangeText = rangeTh,
+            normalRangeEn = rangeEn,
+            normalizedRatio = (value / ratioMax.coerceAtLeast(1f)).coerceIn(0f, 1f),
+            summaryTh = out.summaryTh,
+            summaryEn = out.summaryEn,
+            checkNoDisassemblyTh = copy.checkTh,
+            checkNoDisassemblyEn = copy.checkEn,
+            saveCostTipTh = copy.saveTipTh,
+            saveCostTipEn = copy.saveTipEn
+        )
+    }
+
+    private fun evalSwitch(
+        id: String,
+        copyKey: String,
+        shortCode: String,
+        group: SensorGroup,
+        state: Boolean?,
+        trueText: String,
+        falseText: String,
+        evaluator: (Boolean) -> EvalOutcome
+    ): SensorReport {
+        val copy = SensorTextCatalog[copyKey]
+        if (state == null) {
+            return SensorReport(
+                id = id,
+                nameTh = copy.nameTh,
+                nameEn = copy.nameEn,
+                shortCode = shortCode,
+                group = group,
+                status = SensorHealth.WAITING,
+                valueText = "--",
+                unit = "",
+                normalRangeText = copy.normalRangeTh,
+                normalRangeEn = copy.normalRangeEn,
+                normalizedRatio = null,
+                summaryTh = "รอรับสถานะจริงจาก Bluetooth SPP",
+                summaryEn = "Waiting for live switch state over Bluetooth SPP",
+                checkNoDisassemblyTh = copy.checkTh,
+                checkNoDisassemblyEn = copy.checkEn,
+                saveCostTipTh = copy.saveTipTh,
+                saveCostTipEn = copy.saveTipEn
+            )
+        }
+        val out = evaluator(state)
+        return SensorReport(
+            id = id,
+            nameTh = copy.nameTh,
+            nameEn = copy.nameEn,
+            shortCode = shortCode,
+            group = group,
+            status = out.status,
+            valueText = if (state) trueText else falseText,
+            unit = "",
+            normalRangeText = copy.normalRangeTh,
+            normalRangeEn = copy.normalRangeEn,
+            normalizedRatio = if (state) 1f else 0f,
+            summaryTh = out.summaryTh,
+            summaryEn = out.summaryEn,
+            checkNoDisassemblyTh = copy.checkTh,
+            checkNoDisassemblyEn = copy.checkEn,
+            saveCostTipTh = copy.saveTipTh,
+            saveCostTipEn = copy.saveTipEn
+        )
+    }
 
     private fun computeJitter(samples: List<Float>): Float {
         if (samples.size < 4) return 0f

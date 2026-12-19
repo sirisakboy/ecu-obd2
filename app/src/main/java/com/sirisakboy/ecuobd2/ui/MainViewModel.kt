@@ -53,6 +53,23 @@ data class ObdLiveState(
     val o2Volts: Float = 0f,
     val trimStPct: Float = 0f,
     val trimLtPct: Float = 0f,
+    // Extended Asian Live_Dashboard fields (strictly null until received via BT SPP bridge)
+    val limiterRpmMax: Float? = null,
+    val ignitionDeg: Float? = null,
+    val iacvValue: Float? = null,
+    val tpsVolt: Float? = null,
+    val mapVolt: Float? = null,
+    val iatVolt: Float? = null,
+    val ectVolt: Float? = null,
+    val injectorMs: Float? = null,
+    val fuelFlowRate: Float? = null,
+    val afr: Float? = null,
+    val coefficient: Float? = null,
+    val fuelPumpOn: Boolean? = null,
+    val sideStandDown: Boolean? = null,
+    val starterSwitchOn: Boolean? = null,
+    val relayStarterOn: Boolean? = null,
+    val milOn: Boolean? = null,
     val dtcs: List<String> = emptyList(),
     val readinessMask: Int = 0,
     val freezeFrame: FreezeFrameData? = null
@@ -90,6 +107,7 @@ data class MainUiState(
     val peakSpeedKmh: Float = 0f,
     val peakPower: Float = 0f,
     val unit: String = "metric",
+    val language: AppLanguage = AppLanguage.TH,
     val sensorReports: List<SensorReport> = emptyList(),
     val lastErrorTh: String? = null
 )
@@ -183,6 +201,34 @@ class MainViewModel : ViewModel() {
         val next = if (_uiState.value.unit == "metric") "imperial" else "metric"
         _uiState.update { it.copy(unit = next) }
         _obdState.update { it.copy(unit = next) }
+    }
+
+    fun loadLanguagePreference(context: Context) {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LANGUAGE, AppLanguage.TH.code)
+        val lang = AppLanguage.fromCode(saved)
+        if (_uiState.value.language != lang) {
+            _uiState.update { it.copy(language = lang) }
+        }
+    }
+
+    fun toggleLanguage(context: Context? = null) {
+        setLanguage(_uiState.value.language.toggle(), context)
+    }
+
+    fun setLanguage(language: AppLanguage, context: Context? = null) {
+        _uiState.update { it.copy(language = language) }
+        context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putString(KEY_LANGUAGE, language.code)
+            ?.apply()
+        showToast(
+            if (language == AppLanguage.TH) {
+                "สลับเป็นภาษาไทยสำหรับช่างอู่บ้าน"
+            } else {
+                "Switched to English diagnostics"
+            }
+        )
     }
 
     fun toggleDynoRecording() {
@@ -279,6 +325,9 @@ class MainViewModel : ViewModel() {
     ) {
         val engine = Elm327Engine(transport) { msg, dir, kind ->
             log(msg, dir, kind)
+            if (dir == "recv") {
+                MotoExtendedTelemetryParser.parseLine(msg)?.let { applyMotoExtended(it) }
+            }
         }
         obdEngine = engine
         transport.init()
@@ -403,6 +452,46 @@ class MainViewModel : ViewModel() {
         refreshSensorReports()
     }
 
+    private fun applyMotoExtended(u: MotoExtendedUpdate) {
+        _obdState.update { curr ->
+            u.o2Volt?.let { pushSample(o2History, it, 24) }
+            u.throttlePct?.let { pushSample(tpsHistory, it, 20) }
+            val nextRpm = u.rpm ?: curr.rpm
+            curr.copy(
+                hasReceivedData = true,
+                rpm = nextRpm,
+                limiterRpmMax = u.limiterRpmMax ?: curr.limiterRpmMax,
+                throttlePct = u.throttlePct ?: curr.throttlePct,
+                tpsVolt = u.tpsVolt ?: curr.tpsVolt,
+                injectorMs = u.injectorMs ?: curr.injectorMs,
+                voltage = u.batteryVolt ?: curr.voltage,
+                fuelFlowRate = u.fuelFlowRate ?: curr.fuelFlowRate,
+                fuelPumpOn = u.fuelPumpOn ?: curr.fuelPumpOn,
+                ignitionDeg = u.ignitionDeg ?: curr.ignitionDeg,
+                mapKpa = u.mapKpa ?: curr.mapKpa,
+                mapVolt = u.mapVolt ?: curr.mapVolt,
+                o2Volts = u.o2Volt ?: curr.o2Volts,
+                sideStandDown = u.sideStandDown ?: curr.sideStandDown,
+                iatVolt = u.iatVolt ?: curr.iatVolt,
+                starterSwitchOn = u.starterSwitchOn ?: curr.starterSwitchOn,
+                coolantC = u.engineTempC ?: curr.coolantC,
+                ectVolt = u.ectVolt ?: curr.ectVolt,
+                airTempC = u.airTempC ?: curr.airTempC,
+                relayStarterOn = u.relayStarterOn ?: curr.relayStarterOn,
+                afr = u.afr ?: curr.afr,
+                coefficient = u.coefficient ?: curr.coefficient,
+                iacvValue = u.iacvValue ?: curr.iacvValue,
+                milOn = u.milOn ?: curr.milOn,
+                mil = u.milOn ?: curr.mil,
+                engineRunning = nextRpm > 500f
+            )
+        }
+        val o = _obdState.value
+        val estKw = ((o.rpm / 1000f) * (o.throttlePct / 100f) * 1.4f).coerceAtLeast(0f)
+        recordDynoPoint(rpm = o.rpm, speedKmh = o.speedKmh, powerIndex = estKw, voltage = o.voltage)
+        refreshSensorReports()
+    }
+
     private fun startObdPolling() {
         pollJob?.cancel()
         val pids = listOf(0x01, 0x0C, 0x0D, 0x0E, 0x08, 0x24, 0x25, 0x2F, 0x0B, 0x11, 0x04, 0x05, 0x42)
@@ -491,15 +580,8 @@ class MainViewModel : ViewModel() {
                     connectedDevice = null
                 )
             }
-            _obdState.update {
-                it.copy(
-                    hasReceivedData = false,
-                    engineRunning = false,
-                    rpm = 0f,
-                    speedKmh = 0f
-                )
-            }
-            _ebikeState.update { it.copy(hasReceivedData = false) }
+            _obdState.value = ObdLiveState()
+            _ebikeState.value = EbikeLiveState()
             o2History.clear()
             tpsHistory.clear()
             ebikeVoltHistory.clear()
@@ -630,15 +712,31 @@ class MainViewModel : ViewModel() {
                     isConnected = ui.isConnected,
                     hasReceivedData = o.hasReceivedData,
                     engineRunning = o.engineRunning,
-                    rpm = o.rpm,
-                    throttlePct = o.throttlePct,
-                    coolantC = o.coolantC,
-                    airTempC = o.airTempC,
-                    mapKpa = o.mapKpa,
-                    o2Volts = o.o2Volts,
-                    voltage = o.voltage,
-                    trimStPct = o.trimStPct,
-                    trimLtPct = o.trimLtPct,
+                    rpm = if (o.hasReceivedData) o.rpm else null,
+                    limiterRpmMax = o.limiterRpmMax,
+                    ignitionDeg = o.ignitionDeg,
+                    iacvValue = o.iacvValue,
+                    throttlePct = if (o.hasReceivedData) o.throttlePct else null,
+                    tpsVolt = o.tpsVolt,
+                    mapKpa = if (o.hasReceivedData) o.mapKpa else null,
+                    mapVolt = o.mapVolt,
+                    airTempC = if (o.hasReceivedData) o.airTempC else null,
+                    iatVolt = o.iatVolt,
+                    injectorMs = o.injectorMs,
+                    fuelFlowRate = o.fuelFlowRate,
+                    afr = o.afr,
+                    coefficient = o.coefficient,
+                    trimStPct = if (o.hasReceivedData) o.trimStPct else null,
+                    trimLtPct = if (o.hasReceivedData) o.trimLtPct else null,
+                    o2Volts = if (o.hasReceivedData) o.o2Volts else null,
+                    fuelPumpOn = o.fuelPumpOn,
+                    engineTempC = if (o.hasReceivedData) o.coolantC else null,
+                    ectVolt = o.ectVolt,
+                    voltage = if (o.hasReceivedData) o.voltage else null,
+                    sideStandDown = o.sideStandDown,
+                    starterSwitchOn = o.starterSwitchOn,
+                    relayStarterOn = o.relayStarterOn,
+                    milOn = if (o.hasReceivedData) (o.milOn ?: o.mil) else null,
                     o2Samples = o2History.toList(),
                     tpsSamples = tpsHistory.toList()
                 )
@@ -677,22 +775,16 @@ class MainViewModel : ViewModel() {
     private fun emptyMotoSnapshot() = MotoSensorSnapshot(
         isConnected = false,
         hasReceivedData = false,
-        engineRunning = false,
-        rpm = 0f,
-        throttlePct = 0f,
-        coolantC = 0f,
-        airTempC = 0f,
-        mapKpa = 0f,
-        o2Volts = 0f,
-        voltage = 0f,
-        trimStPct = 0f,
-        trimLtPct = 0f,
-        o2Samples = emptyList(),
-        tpsSamples = emptyList()
+        engineRunning = false
     )
 
     override fun onCleared() {
         super.onCleared()
         viewModelScope.launch { disconnectInternal() }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "motoboy_prefs"
+        private const val KEY_LANGUAGE = "app_language"
     }
 }
