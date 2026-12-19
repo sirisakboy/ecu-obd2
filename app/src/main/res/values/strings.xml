@@ -1,3 +1,18 @@
 <resources>
-    <string name="app_name">ECU OBD2</string>
+    <string name="app_name">Motoboy Dyno</string>
+    <string name="brand_subtitle">ไดโน่เทส • เช็กเซ็นเซอร์ไม่ต้องถอดชุดสี</string>
+    <string name="nav_dyno">ไดโน่</string>
+    <string name="nav_sensors">เซ็นเซอร์</string>
+    <string name="nav_dtc">โค้ดปัญหา</string>
+    <string name="nav_serial">ซีเรียล</string>
+    <string name="bt_connect">เชื่อมต่อ BT</string>
+    <string name="bt_disconnect">ตัดการเชื่อมต่อ</string>
+    <string name="bt_connecting">กำลังเชื่อมต่อ...</string>
+    <string name="bt_waiting">รอเชื่อมต่อ Bluetooth</string>
+    <string name="bt_permission_needed">ต้องอนุญาตสิทธิ์ Bluetooth เพื่อสแกนและเชื่อมต่ออุปกรณ์ SPP</string>
+    <string name="bt_no_paired">ยังไม่พบอุปกรณ์ Bluetooth ที่จับคู่ไว้ กรุณาจับคู่ ELM327 / HC-05 / HC-06 ในการตั้งค่ามือถือก่อน</string>
+    <string name="status_normal">ปกติ</string>
+    <string name="status_degraded">เสื่อมสภาพ</string>
+    <string name="status_fault">เสียหาย</string>
+    <string name="status_waiting">รอข้อมูล</string>
 </resources>

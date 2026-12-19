@@ -3,38 +3,48 @@ package com.sirisakboy.ecuobd2
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.sirisakboy.ecuobd2.diagnostic.SensorHealth
 import com.sirisakboy.ecuobd2.ui.MainViewModel
-import com.sirisakboy.ecuobd2.ui.screens.HondaKlineScreen
-import com.sirisakboy.ecuobd2.ui.screens.ObdDashboardScreen
-import com.sirisakboy.ecuobd2.ui.screens.SimulatorScreen
-import com.sirisakboy.ecuobd2.ui.screens.TerminalScreen
-import com.sirisakboy.ecuobd2.ui.theme.DarkBg
-import com.sirisakboy.ecuobd2.ui.theme.DarkCard
-import com.sirisakboy.ecuobd2.ui.theme.EcuObd2Theme
-import com.sirisakboy.ecuobd2.ui.theme.TextPrimary
-import com.sirisakboy.ecuobd2.ui.theme.AccentCyan
-import com.sirisakboy.ecuobd2.ui.theme.TextMuted
+import com.sirisakboy.ecuobd2.ui.components.BluetoothDeviceSheet
+import com.sirisakboy.ecuobd2.ui.screens.DtcScreen
+import com.sirisakboy.ecuobd2.ui.screens.DynoScreen
+import com.sirisakboy.ecuobd2.ui.screens.SensorCheckScreen
+import com.sirisakboy.ecuobd2.ui.screens.SerialLogScreen
+import com.sirisakboy.ecuobd2.ui.theme.*
 
-enum class AppDestination(val route: String, val title: String, val icon: ImageVector) {
-    OBD_DASHBOARD("dashboard", "Dashboard", Icons.Default.Speed),
-    HONDA_KLINE("honda", "Bike ECU", Icons.Default.Memory),
-    SIMULATOR("simulator", "Simulator", Icons.Default.Tune),
-    TERMINAL("terminal", "Traffic", Icons.Default.Terminal)
+enum class AppDestination(
+    val route: String,
+    val titleTh: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    DYNO("dyno", "ไดโน่", Icons.Filled.Speed, Icons.Outlined.Speed),
+    SENSORS("sensors", "เซ็นเซอร์", Icons.Filled.Sensors, Icons.Outlined.Sensors),
+    DTC("dtc", "โค้ดปัญหา", Icons.Filled.BuildCircle, Icons.Outlined.BuildCircle),
+    SERIAL("serial", "ซีเรียล", Icons.Filled.Terminal, Icons.Outlined.Terminal)
 }
 
 class MainActivity : ComponentActivity() {
@@ -47,8 +57,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             EcuObd2Theme {
-                val currentScreen = remember { mutableStateOf(AppDestination.OBD_DASHBOARD) }
+                val context = LocalContext.current
+                var currentScreen by remember { mutableStateOf(AppDestination.DYNO) }
+                val ui by viewModel.uiState.collectAsState()
                 val toastMessage by viewModel.toastMessage.collectAsState()
+
+                val hasSensorIssue = remember(ui.sensorReports) {
+                    ui.sensorReports.any { it.status == SensorHealth.FAULT || it.status == SensorHealth.DEGRADED }
+                }
 
                 LaunchedEffect(toastMessage) {
                     toastMessage?.let {
@@ -57,85 +73,230 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Scaffold(
+                if (currentScreen != AppDestination.DYNO) {
+                    BackHandler { currentScreen = AppDestination.DYNO }
+                }
+
+                val eveningGradient = Brush.verticalGradient(listOf(MbBgTop, MbBgBottom))
+
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(DarkBg),
-                    containerColor = DarkBg,
-                    topBar = {
-                        TopAppBar(
-                            title = {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "ECU OBD2",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Black,
-                                        color = TextPrimary,
-                                        letterSpacing = 1.sp
+                        .background(eveningGradient)
+                ) {
+                    val useRail = maxWidth >= 600.dp
+
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useRail) {
+                            NavigationRail(
+                                containerColor = MbSurface.copy(alpha = 0.92f),
+                                contentColor = MbText,
+                                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+                            ) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                AppDestination.entries.forEach { dest ->
+                                    val selected = currentScreen == dest
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { currentScreen = dest },
+                                        icon = {
+                                            NavIconWithDot(
+                                                icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                label = dest.titleTh,
+                                                showDot = dest == AppDestination.SENSORS && hasSensorIssue
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = dest.titleTh,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = MbLavenderSoft,
+                                            selectedTextColor = MbLavenderSoft,
+                                            indicatorColor = MbLavender.copy(alpha = 0.18f),
+                                            unselectedIconColor = MbTextFaint,
+                                            unselectedTextColor = MbTextFaint
+                                        ),
+                                        modifier = Modifier.testTag("nav_item_${dest.route}")
                                     )
                                 }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = DarkBg,
-                                titleContentColor = TextPrimary
-                            )
-                        )
-                    },
-                    bottomBar = {
-                        NavigationBar(
-                            containerColor = DarkCard,
-                            contentColor = TextPrimary,
-                            tonalElevation = 4.dp
-                        ) {
-                            AppDestination.entries.forEach { dest ->
-                                val selected = currentScreen.value == dest
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentScreen.value = dest },
-                                    icon = {
-                                        Icon(
-                                            imageVector = dest.icon,
-                                            contentDescription = dest.title,
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                            }
+                        }
+
+                        Scaffold(
+                            modifier = Modifier.weight(1f),
+                            containerColor = Color.Transparent,
+                            topBar = {
+                                TopAppBar(
+                                    title = {
+                                        Column {
+                                            Text(
+                                                text = "Motoboy Dyno",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = MbText
+                                            )
+                                            Text(
+                                                text = "ไดโน่เทส • เช็กเซ็นเซอร์ไม่ต้องถอดชุดสี",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MbTextMuted
+                                            )
+                                        }
                                     },
-                                    label = {
-                                        Text(
-                                            text = dest.title,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                        )
+                                    actions = {
+                                        val pillColor = when {
+                                            ui.isConnected -> MbMint
+                                            ui.isConnecting -> MbAmber
+                                            else -> MbLavenderSoft
+                                        }
+                                        Surface(
+                                            color = pillColor.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(1.dp, pillColor.copy(alpha = 0.38f)),
+                                            modifier = Modifier
+                                                .padding(end = 12.dp)
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable {
+                                                    if (ui.isConnected) {
+                                                        viewModel.disconnectBluetooth()
+                                                    } else {
+                                                        viewModel.openDeviceSheet(context)
+                                                    }
+                                                }
+                                                .testTag("topbar_bt_chip")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (ui.isConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                                                    contentDescription = "สถานะ Bluetooth SPP",
+                                                    tint = pillColor,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = when {
+                                                        ui.isConnected -> "BT OK"
+                                                        ui.isConnecting -> "ต่อ..."
+                                                        else -> "ต่อ BT"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = pillColor
+                                                )
+                                            }
+                                        }
                                     },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = AccentCyan,
-                                        selectedTextColor = AccentCyan,
-                                        indicatorColor = DarkBg,
-                                        unselectedIconColor = TextMuted,
-                                        unselectedTextColor = TextMuted
-                                    ),
-                                    modifier = Modifier.testTag("nav_item_${dest.route}")
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = Color.Transparent,
+                                        titleContentColor = MbText
+                                    )
                                 )
+                            },
+                            bottomBar = {
+                                if (!useRail) {
+                                    NavigationBar(
+                                        containerColor = MbSurface,
+                                        contentColor = MbText,
+                                        tonalElevation = 0.dp
+                                    ) {
+                                        AppDestination.entries.forEach { dest ->
+                                            val selected = currentScreen == dest
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { currentScreen = dest },
+                                                icon = {
+                                                    NavIconWithDot(
+                                                        icon = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                        label = dest.titleTh,
+                                                        showDot = dest == AppDestination.SENSORS && hasSensorIssue
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = dest.titleTh,
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = MbLavenderSoft,
+                                                    selectedTextColor = MbLavenderSoft,
+                                                    indicatorColor = MbLavender.copy(alpha = 0.18f),
+                                                    unselectedIconColor = MbTextFaint,
+                                                    unselectedTextColor = MbTextFaint
+                                                ),
+                                                modifier = Modifier.testTag("nav_item_${dest.route}")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        ) { innerPadding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .widthIn(max = 840.dp)
+                                        .align(Alignment.TopCenter)
+                                ) {
+                                    when (currentScreen) {
+                                        AppDestination.DYNO -> DynoScreen(
+                                            viewModel = viewModel,
+                                            onOpenSensorsTab = { currentScreen = AppDestination.SENSORS }
+                                        )
+                                        AppDestination.SENSORS -> SensorCheckScreen(viewModel = viewModel)
+                                        AppDestination.DTC -> DtcScreen(viewModel = viewModel)
+                                        AppDestination.SERIAL -> SerialLogScreen(viewModel = viewModel)
+                                    }
+                                }
                             }
                         }
                     }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        when (currentScreen.value) {
-                            AppDestination.OBD_DASHBOARD -> ObdDashboardScreen(viewModel = viewModel)
-                            AppDestination.HONDA_KLINE -> HondaKlineScreen(viewModel = viewModel)
-                            AppDestination.SIMULATOR -> SimulatorScreen(viewModel = viewModel)
-                            AppDestination.TERMINAL -> TerminalScreen(viewModel = viewModel)
-                        }
+
+                    if (ui.showDeviceSheet) {
+                        BluetoothDeviceSheet(
+                            uiState = ui,
+                            onDismiss = { viewModel.closeDeviceSheet() },
+                            onRefresh = { viewModel.refreshPairedDevices(context) },
+                            onSelectDevice = { device ->
+                                viewModel.connectToDevice(context, device)
+                            }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NavIconWithDot(
+    icon: ImageVector,
+    label: String,
+    showDot: Boolean
+) {
+    // Calm v2.0 rule: subtle lavender indicator dot, never a loud red numbered badge
+    Box(contentAlignment = Alignment.TopEnd) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            modifier = Modifier.size(22.dp)
+        )
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .offset(x = 2.dp, y = (-1).dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MbLavenderSoft)
+            )
         }
     }
 }
