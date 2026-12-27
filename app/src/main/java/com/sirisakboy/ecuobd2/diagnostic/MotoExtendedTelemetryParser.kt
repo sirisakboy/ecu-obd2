@@ -35,6 +35,8 @@ data class MotoExtendedUpdate(
 object MotoExtendedTelemetryParser {
     private val kvRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*([A-Za-z0-9.\-,]+)""")
 
+    private fun parseFiniteFloat(raw: String): Float? = raw.toFloatOrNull()?.takeIf { it.isFinite() }
+
     fun parseLine(rawLine: String): MotoExtendedUpdate? {
         val line = rawLine.trim()
         if (line.isEmpty() || line.equals("READY", ignoreCase = true) || line.equals("OK", ignoreCase = true)) {
@@ -70,7 +72,7 @@ object MotoExtendedTelemetryParser {
         for (m in matches) {
             val k = m.groupValues[1].uppercase()
             val vStr = m.groupValues[2].trim()
-            val num = vStr.toFloatOrNull()
+            val num = parseFiniteFloat(vStr)
             val flag = parseFlag(vStr)
 
             when (k) {

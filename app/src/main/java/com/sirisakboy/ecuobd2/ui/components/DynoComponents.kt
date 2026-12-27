@@ -34,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sirisakboy.ecuobd2.diagnostic.AppLanguage
+import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.ui.DynoPoint
 import com.sirisakboy.ecuobd2.ui.theme.*
 import kotlin.math.cos
@@ -176,7 +178,8 @@ fun LiveDynoChart(
     isConnected: Boolean,
     powerLabel: String,
     onConnectPrompt: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lang: AppLanguage = AppLanguage.TH
 ) {
     val shape = RoundedCornerShape(16.dp)
     Box(
@@ -226,7 +229,7 @@ fun LiveDynoChart(
             }
             if (points.isNotEmpty()) {
                 Text(
-                    text = "${points.size} จุด",
+                    text = tr(lang, "${points.size} จุด", "${points.size} pts"),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFont,
                         fontFeatureSettings = "tnum"
@@ -255,21 +258,25 @@ fun LiveDynoChart(
                 ) {
                     Icon(
                         imageVector = Icons.Default.BluetoothSearching,
-                        contentDescription = "รอเชื่อมต่อ Bluetooth SPP",
+                        contentDescription = tr(lang, "รอเชื่อมต่อ Bluetooth SPP", "Waiting for Bluetooth SPP"),
                         tint = MbLavenderSoft,
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 Text(
-                    text = if (isConnected) "รอรับข้อมูลรอบเครื่อง / คันเร่ง..." else "ยังไม่มีกราฟไดโน่",
+                    text = if (isConnected) {
+                        tr(lang, "รอรับข้อมูลรอบเครื่อง / คันเร่ง...", "Waiting for RPM / throttle data...")
+                    } else {
+                        tr(lang, "ยังไม่มีกราฟไดโน่", "No dyno trace yet")
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = MbText
                 )
                 Text(
                     text = if (isConnected) {
-                        "ลองบิดคันเร่งเบาๆ เพื่อสร้างกราฟจากค่าสดจริง"
+                        tr(lang, "ลองบิดคันเร่งเบาๆ เพื่อสร้างกราฟจากค่าสดจริง", "Gently open throttle to plot live data")
                     } else {
-                        "เชื่อมต่อ Bluetooth SPP เพื่อบันทึกกราฟจากรถจริง"
+                        tr(lang, "เชื่อมต่อ Bluetooth SPP เพื่อบันทึกกราฟจากรถจริง", "Connect Bluetooth SPP to record live pulls")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MbTextMuted
@@ -324,6 +331,9 @@ private fun DrawScope.drawDynoGrid() {
     }
 }
 
+private fun safeNorm(v: Float, maxVal: Float): Float =
+    if (!v.isFinite() || !maxVal.isFinite() || maxVal <= 0f) 0f else (v / maxVal).coerceIn(0f, 1f)
+
 private fun DrawScope.drawDynoSeries(
     values: List<Float>,
     maxVal: Float,
@@ -331,7 +341,7 @@ private fun DrawScope.drawDynoSeries(
     fillTop: Color,
     strokeDp: Float
 ) {
-    if (values.size < 2 || maxVal <= 0f) return
+    if (values.size < 2 || !maxVal.isFinite() || maxVal <= 0f) return
     val w = size.width
     val h = size.height
     val stepX = w / (values.size - 1).coerceAtLeast(1)
@@ -341,7 +351,7 @@ private fun DrawScope.drawDynoSeries(
 
     values.forEachIndexed { idx, v ->
         val x = idx * stepX
-        val norm = (v / maxVal).coerceIn(0f, 1f)
+        val norm = safeNorm(v, maxVal)
         val y = h - (norm * (h * 0.88f)) - (h * 0.04f)
         if (idx == 0) {
             linePath.moveTo(x, y)
@@ -349,7 +359,7 @@ private fun DrawScope.drawDynoSeries(
             fillPath.lineTo(x, y)
         } else {
             val prevX = (idx - 1) * stepX
-            val prevNorm = (values[idx - 1] / maxVal).coerceIn(0f, 1f)
+            val prevNorm = safeNorm(values[idx - 1], maxVal)
             val prevY = h - (prevNorm * (h * 0.88f)) - (h * 0.04f)
             val midX = (prevX + x) / 2f
             linePath.cubicTo(midX, prevY, midX, y, x, y)
@@ -371,8 +381,7 @@ private fun DrawScope.drawDynoSeries(
         style = Stroke(width = strokeDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    val lastVal = values.last()
-    val lastNorm = (lastVal / maxVal).coerceIn(0f, 1f)
+    val lastNorm = safeNorm(values.last(), maxVal)
     val lastY = h - (lastNorm * (h * 0.88f)) - (h * 0.04f)
     drawCircle(color = lineColor.copy(alpha = 0.28f), radius = 7.dp.toPx(), center = Offset(lastX, lastY))
     drawCircle(color = lineColor, radius = 3.5.dp.toPx(), center = Offset(lastX, lastY))
@@ -392,7 +401,9 @@ fun CalmArcGauge(
     modifier: Modifier = Modifier,
     testTag: String = "gauge_$title"
 ) {
-    val target = (value ?: min).coerceIn(min, max)
+    val safeMax = if (max.isFinite() && max > min) max else min + 1f
+    val validValue = value?.takeIf { it.isFinite() }
+    val target = (validValue ?: min).coerceIn(min, safeMax)
     val animated by animateFloatAsState(
         targetValue = target,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
@@ -424,17 +435,17 @@ fun CalmArcGauge(
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCalmArc(
-                        value = if (value == null) min else animated,
-                        hasData = value != null,
+                        value = if (validValue == null) min else animated,
+                        hasData = validValue != null,
                         min = min,
-                        max = max,
+                        max = safeMax,
                         warnStart = warnStart,
                         faultStart = faultStart,
                         accentColor = accentColor
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val readout = if (value == null) {
+                    val readout = if (validValue == null) {
                         "--"
                     } else if (precision == 0) {
                         animated.toInt().toString()
@@ -442,7 +453,7 @@ fun CalmArcGauge(
                         "%.${precision}f".format(animated)
                     }
                     val readoutColor = when {
-                        value == null -> MbTextFaint
+                        validValue == null -> MbTextFaint
                         faultStart != null && animated >= faultStart -> MbPeach
                         warnStart != null && animated >= warnStart -> MbAmber
                         else -> MbText
@@ -492,8 +503,10 @@ private fun DrawScope.drawCalmArc(
         style = Stroke(width = stroke, cap = StrokeCap.Round)
     )
 
-    if (faultStart != null && faultStart < max) {
-        val pct = ((faultStart - min) / (max - min)).coerceIn(0f, 1f)
+    val span = (max - min).takeIf { it.isFinite() && it > 0f } ?: 1f
+
+    if (faultStart != null && faultStart.isFinite() && faultStart < max) {
+        val pct = ((faultStart - min) / span).coerceIn(0f, 1f)
         drawArc(
             color = MbPeach.copy(alpha = 0.25f),
             startAngle = startAngle + sweepTotal * pct,
@@ -505,8 +518,8 @@ private fun DrawScope.drawCalmArc(
         )
     }
 
-    if (hasData) {
-        val pct = ((value - min) / (max - min)).coerceIn(0f, 1f)
+    if (hasData && value.isFinite()) {
+        val pct = ((value - min) / span).coerceIn(0f, 1f)
         val sweep = sweepTotal * pct
         val activeColor = when {
             faultStart != null && value >= faultStart -> MbPeach
@@ -625,7 +638,7 @@ fun CalmProgressBar(
             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
             size = size
         )
-        val clamped = ratio.coerceIn(0f, 1f)
+        val clamped = ratio.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         if (clamped > 0f) {
             drawRoundRect(
                 color = color,

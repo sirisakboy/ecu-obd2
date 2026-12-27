@@ -75,7 +75,6 @@
           <select id="device">
             <option value="bluetooth">ELM327 — Bluetooth (BLE)</option>
             <option value="serial">ELM327 — USB Serial</option>
-            <option value="sim">Simulator (demo, no hardware)</option>
           </select>
         </label>
         <label>Protocol
@@ -130,7 +129,6 @@
       <div class="controls-row">
         <label>Device
           <select id="bike-device">
-            <option value="sim">Simulator (demo, no hardware)</option>
             <option value="serial">FTDI / K-line dongle — Serial 10400</option>
           </select>
         </label>
@@ -172,7 +170,7 @@
 
       <div id="bike-tables-panel" class="hidden">
         <h3 class="panel-title">Info tables <span class="mono dim">71</span></h3>
-        <div id="bike-tables" class="tables-grid"></div>
+        <div id="bike-tables-grid" class="tables-grid"></div>
       </div>
 
       <div class="rom-zone">
@@ -287,7 +285,7 @@
   <footer class="footer">
     ECU OBD2 — Motorcycle ECU tool. OBD-II mode: ELM327 line protocol (SAE J1979) via BLE/USB Serial.
     Bike mode: Honda K-line (JS port of sirisakboy/eculib) via FTDI @ 10400 baud.
-    Simulator modes need no hardware. Flash/recovery tools for advanced users — reference use only.
+    Flash/recovery tools for advanced users — reference use only.
   </footer>
 
   <div id="toast" class="toast hidden"></div>

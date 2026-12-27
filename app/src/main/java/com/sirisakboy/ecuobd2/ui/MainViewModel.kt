@@ -137,6 +137,7 @@ class MainViewModel : ViewModel() {
     private var obdEngine: Elm327Engine? = null
     private var pollJob: Job? = null
 
+    private val sampleLock = Any()
     private val o2History = ArrayDeque<Float>()
     private val tpsHistory = ArrayDeque<Float>()
     private val ebikeVoltHistory = ArrayDeque<Float>()
@@ -157,7 +158,8 @@ class MainViewModel : ViewModel() {
     }
 
     fun log(msg: String, dir: String = "info", kind: String? = null) {
-        val entry = LogEntry(timeFormat.format(Date()), msg, dir, kind)
+        val timestamp = synchronized(timeFormat) { timeFormat.format(Date()) }
+        val entry = LogEntry(timestamp, msg, dir, kind)
         _logs.update { list ->
             val updated = list + entry
             if (updated.size > 300) updated.takeLast(300) else updated
@@ -183,6 +185,7 @@ class MainViewModel : ViewModel() {
                 peakPower = 0f
             )
         }
+        clearSampleHistories()
         refreshSensorReports()
         log("เปลี่ยนโหมดเป็น ${category.labelTh} (${firstProfile.shortName})", "info")
         if (_uiState.value.isConnected) {
@@ -286,6 +289,7 @@ class MainViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 disconnectInternal()
+                clearSampleHistories()
                 log("กำลังเชื่อมต่อ Bluetooth SPP: ${device.name} (${device.address})...", "info")
 
                 val transport = BluetoothSppTransport(
@@ -323,12 +327,20 @@ class MainViewModel : ViewModel() {
         device: PairedBtDevice,
         profile: VehicleProfile
     ) {
-        val engine = Elm327Engine(transport) { msg, dir, kind ->
-            log(msg, dir, kind)
-            if (dir == "recv") {
-                MotoExtendedTelemetryParser.parseLine(msg)?.let { applyMotoExtended(it) }
+        val engine = Elm327Engine(
+            transport = transport,
+            onClosed = {
+                viewModelScope.launch {
+                    handleUnexpectedDisconnect("Bluetooth SPP ถูกตัดการเชื่อมต่อ")
+                }
+            },
+            log = { msg, dir, kind ->
+                log(msg, dir, kind)
+                if (dir == "recv") {
+                    MotoExtendedTelemetryParser.parseLine(msg)?.let { applyMotoExtended(it) }
+                }
             }
-        }
+        )
         obdEngine = engine
         transport.init()
 
@@ -394,15 +406,7 @@ class MainViewModel : ViewModel() {
         }
         transport.setOnCloseListener {
             viewModelScope.launch {
-                _uiState.update {
-                    it.copy(
-                        isConnected = false,
-                        isConnecting = false,
-                        connectedDevice = null
-                    )
-                }
-                refreshSensorReports()
-                log("Bluetooth SPP ถูกตัดการเชื่อมต่อ", "info", "warn")
+                handleUnexpectedDisconnect("Bluetooth SPP ถูกตัดการเชื่อมต่อ")
             }
         }
 
@@ -558,6 +562,7 @@ class MainViewModel : ViewModel() {
 
     private fun recordDynoPoint(rpm: Float, speedKmh: Float, powerIndex: Float, voltage: Float) {
         if (!_uiState.value.isRecordingDyno) return
+        if (!rpm.isFinite() || !speedKmh.isFinite() || !powerIndex.isFinite() || !voltage.isFinite()) return
         val point = DynoPoint(System.currentTimeMillis(), rpm, speedKmh, powerIndex, voltage)
         _uiState.update { s ->
             val updated = (s.dynoPoints + point).let { if (it.size > 72) it.takeLast(72) else it }
@@ -582,21 +587,38 @@ class MainViewModel : ViewModel() {
             }
             _obdState.value = ObdLiveState()
             _ebikeState.value = EbikeLiveState()
-            o2History.clear()
-            tpsHistory.clear()
-            ebikeVoltHistory.clear()
+            clearSampleHistories()
             refreshSensorReports()
             log("ตัดการเชื่อมต่อ Bluetooth SPP แล้ว", "info")
             showToast("ตัดการเชื่อมต่อแล้ว")
         }
     }
 
+    private suspend fun handleUnexpectedDisconnect(message: String) {
+        if (!_uiState.value.isConnected && btTransport == null) return
+        disconnectInternal()
+        _uiState.update {
+            it.copy(
+                isConnected = false,
+                isConnecting = false,
+                connectedDevice = null
+            )
+        }
+        _obdState.value = ObdLiveState()
+        _ebikeState.value = EbikeLiveState()
+        clearSampleHistories()
+        refreshSensorReports()
+        log(message, "info", "warn")
+        showToast(message)
+    }
+
     private suspend fun disconnectInternal() {
         pollJob?.cancel()
         pollJob = null
-        btTransport?.close()
+        val transport = btTransport
         btTransport = null
         obdEngine = null
+        transport?.close()
     }
 
     // --------------------------------------------------- DTC READ / CLEAR
@@ -737,8 +759,8 @@ class MainViewModel : ViewModel() {
                     starterSwitchOn = o.starterSwitchOn,
                     relayStarterOn = o.relayStarterOn,
                     milOn = if (o.hasReceivedData) (o.milOn ?: o.mil) else null,
-                    o2Samples = o2History.toList(),
-                    tpsSamples = tpsHistory.toList()
+                    o2Samples = snapshotSamples(o2History),
+                    tpsSamples = snapshotSamples(tpsHistory)
                 )
             )
         } else {
@@ -758,7 +780,7 @@ class MainViewModel : ViewModel() {
                     rpm = e.rpm,
                     hallOk = e.hallOk,
                     brakeActive = e.brakeActive,
-                    voltageSamples = ebikeVoltHistory.toList()
+                    voltageSamples = snapshotSamples(ebikeVoltHistory)
                 )
             )
         }
@@ -766,10 +788,23 @@ class MainViewModel : ViewModel() {
     }
 
     private fun pushSample(buffer: ArrayDeque<Float>, value: Float, maxSize: Int) {
-        buffer.addLast(value)
-        while (buffer.size > maxSize) {
-            buffer.removeFirst()
+        if (!value.isFinite()) return
+        synchronized(sampleLock) {
+            buffer.addLast(value)
+            while (buffer.size > maxSize) {
+                buffer.removeFirst()
+            }
         }
+    }
+
+    private fun snapshotSamples(buffer: ArrayDeque<Float>): List<Float> = synchronized(sampleLock) {
+        buffer.toList()
+    }
+
+    private fun clearSampleHistories() = synchronized(sampleLock) {
+        o2History.clear()
+        tpsHistory.clear()
+        ebikeVoltHistory.clear()
     }
 
     private fun emptyMotoSnapshot() = MotoSensorSnapshot(
@@ -780,7 +815,16 @@ class MainViewModel : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
-        viewModelScope.launch { disconnectInternal() }
+        pollJob?.cancel()
+        pollJob = null
+        val transport = btTransport
+        btTransport = null
+        obdEngine = null
+        if (transport != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { transport.close() }
+            }
+        }
     }
 
     companion object {

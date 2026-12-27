@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
@@ -106,10 +108,13 @@ class BluetoothSppTransport(
     private var outputStream: OutputStream? = null
     private var readJob: Job? = null
 
+    @Volatile
     private var onDataListener: ((String) -> Unit)? = null
+    @Volatile
     private var onCloseListener: (() -> Unit)? = null
     @Volatile
     private var isClosed = false
+    private val writeMutex = Mutex()
 
     @SuppressLint("MissingPermission")
     override suspend fun init() = withContext(Dispatchers.IO) {
@@ -122,6 +127,9 @@ class BluetoothSppTransport(
             throw IOException("กรุณาเปิด Bluetooth ในเครื่องก่อนเชื่อมต่อ")
         }
 
+        if (!BluetoothAdapter.checkBluetoothAddress(deviceAddress)) {
+            throw IOException("ที่อยู่ Bluetooth ไม่ถูกต้อง: $deviceAddress")
+        }
         val device: BluetoothDevice = adapter.getRemoteDevice(deviceAddress)
         runCatching { adapter.cancelDiscovery() }
 
@@ -218,10 +226,13 @@ class BluetoothSppTransport(
     }
 
     override suspend fun sendLine(line: String) = withContext(Dispatchers.IO) {
-        val out = outputStream ?: throw IOException("Bluetooth SPP ยังไม่ได้เชื่อมต่อ")
-        val payload = if (line.endsWith("\r") || line.endsWith("\n")) line else "$line\r"
-        out.write(payload.toByteArray(Charsets.US_ASCII))
-        out.flush()
+        writeMutex.withLock {
+            if (isClosed) throw IOException("Bluetooth SPP ถูกตัดการเชื่อมต่อแล้ว")
+            val out = outputStream ?: throw IOException("Bluetooth SPP ยังไม่ได้เชื่อมต่อ")
+            val payload = if (line.endsWith("\r") || line.endsWith("\n")) line else "$line\r"
+            out.write(payload.toByteArray(Charsets.US_ASCII))
+            out.flush()
+        }
     }
 
     override suspend fun close() = withContext(Dispatchers.IO) {

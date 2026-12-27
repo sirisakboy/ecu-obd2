@@ -21,7 +21,9 @@ data class EbikeTelemetryUpdate(
 )
 
 object EbikeSerialParser {
-    private val kvRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*([A-Za-z0-9.\-,]+)""")
+    private val kvRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*([A-Za-z0-9.\-,]+(?:;(?![A-Za-z_][A-Za-z0-9_]*\s*[:=])[A-Za-z0-9.\-]+)*)""")
+
+    private fun parseFiniteFloat(raw: String): Float? = raw.toFloatOrNull()?.takeIf { it.isFinite() }
 
     fun parseLine(rawLine: String): EbikeTelemetryUpdate? {
         val line = rawLine.trim()
@@ -48,7 +50,7 @@ object EbikeSerialParser {
         for (m in matches) {
             val key = m.groupValues[1].uppercase()
             val valueStr = m.groupValues[2].trim()
-            val num = valueStr.toFloatOrNull()
+            val num = parseFiniteFloat(valueStr)
 
             when (key) {
                 "V", "VOLT", "VOLTAGE", "PACK_V", "VBAT" -> if (num != null) packV = num

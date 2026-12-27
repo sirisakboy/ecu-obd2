@@ -11,6 +11,7 @@ class ObdException(message: String, val code: String? = null, val raw: String? =
 
 class Elm327Engine(
     private val transport: Transport,
+    private val onClosed: () -> Unit = {},
     private val log: (msg: String, dir: String, kind: String?) -> Unit = { _, _, _ -> }
 ) {
     var version: String = ""
@@ -21,9 +22,10 @@ class Elm327Engine(
     private var headers: Boolean = true
     private val isClosed = AtomicBoolean(false)
 
+    private val pendingLock = Any()
     private var pendingDeferred: CompletableDeferred<List<String>>? = null
     private var pendingCmd: String = ""
-    private var pendingLines = mutableListOf<String>()
+    private val pendingLines = mutableListOf<String>()
     private var pendingMatch: Regex? = null
     private val stateLock = Mutex()
 
@@ -35,9 +37,19 @@ class Elm327Engine(
             onLineReceived(line)
         }
         transport.setOnCloseListener {
-            isClosed.set(true)
-            pendingDeferred?.completeExceptionally(ObdException("Connection closed"))
-            pendingDeferred = null
+            val firstClose = isClosed.compareAndSet(false, true)
+            val deferred = synchronized(pendingLock) {
+                val d = pendingDeferred
+                pendingDeferred = null
+                pendingCmd = ""
+                pendingMatch = null
+                pendingLines.clear()
+                d
+            }
+            deferred?.completeExceptionally(ObdException("Connection closed", "CLOSED"))
+            if (firstClose) {
+                onClosed()
+            }
         }
     }
 
@@ -45,53 +57,70 @@ class Elm327Engine(
         val raw = rawLine.trim()
         if (raw.isEmpty()) return
 
-        // Use a simple check first to avoid locking every single line if nothing is pending
-        if (pendingDeferred == null) {
-            log(raw, "recv", "info")
-            return
-        }
-
-        // We don't lock here to avoid blocking the transport thread, 
-        // but we handle the deferred carefully.
-        if (raw.equals(pendingCmd, ignoreCase = true)) {
-            return // skip command echo
-        }
-
         val upper = raw.uppercase()
-        val deferred = pendingDeferred ?: return
+        var shouldLogInfo = false
+        var shouldLogRecv = false
+        var completeLines: Pair<CompletableDeferred<List<String>>, List<String>>? = null
+        var failPair: Pair<CompletableDeferred<List<String>>, ObdException>? = null
 
-        when {
-            upper.startsWith("READY") -> {
-                val lines = pendingLines.toList()
-                pendingDeferred = null
-                deferred.complete(lines)
+        synchronized(pendingLock) {
+            val deferred = pendingDeferred
+            if (deferred == null) {
+                if (!upper.startsWith("READY")) {
+                    shouldLogInfo = true
+                }
+                return@synchronized
             }
-            upper.startsWith("ERROR") -> {
-                pendingDeferred = null
-                deferred.completeExceptionally(ObdException("Adapter error: $raw", "ADAPTER_ERROR", raw))
+
+            if (pendingCmd.isNotEmpty() && raw.equals(pendingCmd, ignoreCase = true)) {
+                return // skip command echo
             }
-            upper.startsWith("NAK") -> {
-                pendingDeferred = null
-                deferred.completeExceptionally(ObdException("NAK — no answer from ECU", "NAK", raw))
-            }
-            upper.startsWith("NO DATA") -> {
-                pendingDeferred = null
-                deferred.completeExceptionally(ObdException("NO DATA from adapter", "NO_DATA", raw))
-            }
-            upper.matches(Regex("^[0-9A-F]{4,26}$")) && (upper.startsWith("7DF1") || upper.startsWith("7D01")) -> {
-                log(raw, "recv", "info")
-            }
-            else -> {
-                pendingLines.add(raw)
-                log(raw, "recv", null)
-                val matcher = pendingMatch
-                if (matcher != null && matcher.containsMatchIn(raw)) {
+
+            when {
+                upper.startsWith("READY") -> {
                     val lines = pendingLines.toList()
                     pendingDeferred = null
-                    deferred.complete(lines)
+                    pendingMatch = null
+                    completeLines = deferred to lines
+                }
+                upper.startsWith("ERROR") -> {
+                    pendingDeferred = null
+                    pendingMatch = null
+                    failPair = deferred to ObdException("Adapter error: $raw", "ADAPTER_ERROR", raw)
+                }
+                upper.startsWith("NAK") -> {
+                    pendingDeferred = null
+                    pendingMatch = null
+                    failPair = deferred to ObdException("NAK — no answer from ECU", "NAK", raw)
+                }
+                upper.startsWith("NO DATA") -> {
+                    pendingDeferred = null
+                    pendingMatch = null
+                    failPair = deferred to ObdException("NO DATA from adapter", "NO_DATA", raw)
+                }
+                upper.matches(Regex("^[0-9A-F]{4,26}$")) && (upper.startsWith("7DF1") || upper.startsWith("7D01")) -> {
+                    shouldLogInfo = true
+                }
+                else -> {
+                    pendingLines.add(raw)
+                    shouldLogRecv = true
+                    val matcher = pendingMatch
+                    if (matcher != null && matcher.containsMatchIn(raw)) {
+                        val lines = pendingLines.toList()
+                        pendingDeferred = null
+                        pendingMatch = null
+                        completeLines = deferred to lines
+                    }
                 }
             }
         }
+
+        when {
+            shouldLogInfo -> log(raw, "recv", "info")
+            shouldLogRecv -> log(raw, "recv", null)
+        }
+        completeLines?.let { (d, lines) -> d.complete(lines) }
+        failPair?.let { (d, ex) -> d.completeExceptionally(ex) }
     }
 
     private suspend fun sendAtCommand(
@@ -99,19 +128,37 @@ class Elm327Engine(
         timeoutMs: Long = 4000L,
         matchRegex: Regex? = null
     ): List<String> = stateLock.withLock {
+        if (isClosed.get()) {
+            throw ObdException("Connection closed", "CLOSED")
+        }
         log(cmd, "send", null)
-        pendingCmd = cmd
-        pendingLines.clear()
-        pendingMatch = matchRegex
         val deferred = CompletableDeferred<List<String>>()
-        pendingDeferred = deferred
+        synchronized(pendingLock) {
+            pendingCmd = cmd
+            pendingLines.clear()
+            pendingMatch = matchRegex
+            pendingDeferred = deferred
+        }
 
-        transport.sendLine(cmd)
+        try {
+            transport.sendLine(cmd)
+        } catch (e: Exception) {
+            synchronized(pendingLock) {
+                if (pendingDeferred === deferred) {
+                    pendingDeferred = null
+                    pendingMatch = null
+                }
+            }
+            throw e
+        }
 
         val result = withTimeoutOrNull(timeoutMs) {
             deferred.await()
-        } ?: run {
-            pendingDeferred = null
+        } ?: synchronized(pendingLock) {
+            if (pendingDeferred === deferred) {
+                pendingDeferred = null
+                pendingMatch = null
+            }
             if (pendingLines.isNotEmpty()) {
                 pendingLines.toList()
             } else {
@@ -122,7 +169,7 @@ class Elm327Engine(
     }
 
     suspend fun reset(): String {
-        val lines = sendAtCommand("ATZ", 5000L, Regex("ELM327|OBD|v\\d", RegexOption.IGNORE_CASE))
+        val lines = sendAtCommand("ATZ", 5000L)
         version = lines.firstOrNull { it.contains("ELM327", ignoreCase = true) || it.contains("OBD", ignoreCase = true) }
             ?: lines.firstOrNull() ?: "ELM327 v1.5"
         echo = false
@@ -132,10 +179,10 @@ class Elm327Engine(
 
     suspend fun setup() {
         try { sendAtCommand("ATL1") } catch (_: Exception) {}
-        echo = true
         try { sendAtCommand("ATS1") } catch (_: Exception) {}
         headers = true
         try { sendAtCommand("ATE0") } catch (_: Exception) {}
+        echo = false
         try { sendAtCommand("ATSH0") } catch (_: Exception) {}
     }
 
@@ -199,10 +246,12 @@ class Elm327Engine(
 
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.replace(" ", "").uppercase()
+        if (clean.isEmpty() || clean.length % 2 != 0) return ByteArray(0)
         val len = clean.length / 2
         val result = ByteArray(len)
         for (i in 0 until len) {
-            result[i] = clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            val byteVal = clean.substring(i * 2, i * 2 + 2).toIntOrNull(16) ?: return ByteArray(0)
+            result[i] = byteVal.toByte()
         }
         return result
     }

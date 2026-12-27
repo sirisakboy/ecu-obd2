@@ -148,4 +148,44 @@ class DiagnosticEngineTest {
         assertTrue(rpm.checkNoDisassembly(com.sirisakboy.ecuobd2.diagnostic.AppLanguage.EN).isNotBlank())
         assertTrue(rpm.saveCostTip(com.sirisakboy.ecuobd2.diagnostic.AppLanguage.EN).isNotBlank())
     }
+
+    @Test
+    fun testEbikeParserSemicolonErrorsAndRejectsNonFinite() {
+        val parsed = EbikeSerialParser.parseLine("V=NaN I=Infinity SOC=80 ERR=E01;E04 BRAKE=0")
+        assertNotNull(parsed)
+        assertEquals(null, parsed!!.packVoltage)
+        assertEquals(null, parsed.currentAmp)
+        assertEquals(80f, parsed.socPct!!, 0.01f)
+        assertEquals(listOf("E01", "E04"), parsed.faultCodes)
+        assertEquals(false, parsed.brakeActive)
+
+        val splitNextKey = EbikeSerialParser.parseLine("ERR=E01;V=60.5")
+        assertNotNull(splitNextKey)
+        assertEquals(listOf("E01"), splitNextKey!!.faultCodes)
+        assertEquals(60.5f, splitNextKey.packVoltage!!, 0.01f)
+    }
+
+    @Test
+    fun testMotoParserRejectsNonFiniteFloats() {
+        val parsed = MotoExtendedTelemetryParser.parseLine("RPM=NaN TPS=-Infinity BAT=13.2")
+        assertNotNull(parsed)
+        assertEquals(null, parsed!!.rpm)
+        assertEquals(null, parsed.throttlePct)
+        assertEquals(13.2f, parsed.batteryVolt!!, 0.01f)
+    }
+
+    @Test
+    fun testSensorHealthHandlesNaNAndThrottleSweepGracefully() {
+        val reports = SensorHealthEngine.evaluateMotoSensors(
+            MotoSensorSnapshot(
+                isConnected = true,
+                hasReceivedData = true,
+                engineRunning = false,
+                rpm = Float.NaN,
+                throttlePct = 100f
+            )
+        )
+        assertEquals(SensorHealth.WAITING, reports.first { it.id == "rpm" }.status)
+        assertEquals(SensorHealth.DEGRADED, reports.first { it.id == "tps" }.status)
+    }
 }

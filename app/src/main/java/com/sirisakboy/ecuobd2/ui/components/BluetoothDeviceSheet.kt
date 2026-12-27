@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.transport.BluetoothSppHelper
 import com.sirisakboy.ecuobd2.transport.PairedBtDevice
 import com.sirisakboy.ecuobd2.ui.MainUiState
@@ -38,6 +39,7 @@ fun BluetoothDeviceSheet(
     onSelectDevice: (PairedBtDevice) -> Unit
 ) {
     val context = LocalContext.current
+    val lang = uiState.language
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -69,12 +71,12 @@ fun BluetoothDeviceSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "เลือกอุปกรณ์ Bluetooth SPP",
+                        text = tr(lang, "เลือกอุปกรณ์ Bluetooth SPP", "Select Bluetooth SPP Device"),
                         style = MaterialTheme.typography.titleLarge,
                         color = MbText
                     )
                     Text(
-                        text = "รองรับ ELM327 BT / HC-05 / HC-06 / ESP32 Serial",
+                        text = tr(lang, "รองรับ ELM327 BT / HC-05 / HC-06 / ESP32 Serial", "Supports ELM327 BT / HC-05 / HC-06 / ESP32 Serial"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MbTextMuted
                     )
@@ -85,7 +87,7 @@ fun BluetoothDeviceSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "รีเฟรชรายการอุปกรณ์",
+                        contentDescription = tr(lang, "รีเฟรชรายการอุปกรณ์", "Refresh device list"),
                         tint = MbSky
                     )
                 }
@@ -104,12 +106,16 @@ fun BluetoothDeviceSheet(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "ต้องอนุญาตสิทธิ์ Bluetooth เพื่ออ่านรายการอะแดปเตอร์ที่จับคู่ไว้",
+                                text = tr(
+                                    lang,
+                                    "ต้องอนุญาตสิทธิ์ Bluetooth เพื่ออ่านรายการอะแดปเตอร์ที่จับคู่ไว้",
+                                    "Bluetooth permission is required to list paired adapters"
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MbText
                             )
                             CalmPrimaryButton(
-                                text = "อนุญาตสิทธิ์ Bluetooth",
+                                text = tr(lang, "อนุญาตสิทธิ์ Bluetooth", "Grant Bluetooth Permission"),
                                 icon = Icons.Default.Bluetooth,
                                 onClick = {
                                     permissionLauncher.launch(BluetoothSppHelper.requiredPermissions())
@@ -123,12 +129,16 @@ fun BluetoothDeviceSheet(
                 CalmCard(borderColor = MbPeach.copy(alpha = 0.4f)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Bluetooth ในมือถือปิดอยู่ กรุณาเปิดก่อนเชื่อมต่อ",
+                            text = tr(
+                                lang,
+                                "Bluetooth ในมือถือปิดอยู่ กรุณาเปิดก่อนเชื่อมต่อ",
+                                "Phone Bluetooth is turned off. Please enable it to connect."
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbText
                         )
                         CalmPrimaryButton(
-                            text = "เปิดการตั้งค่า Bluetooth",
+                            text = tr(lang, "เปิดการตั้งค่า Bluetooth", "Open Bluetooth Settings"),
                             icon = Icons.Default.SettingsBluetooth,
                             onClick = {
                                 context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
@@ -150,12 +160,16 @@ fun BluetoothDeviceSheet(
                             modifier = Modifier.size(32.dp)
                         )
                         Text(
-                            text = "ยังไม่พบอุปกรณ์ที่จับคู่ไว้",
+                            text = tr(lang, "ยังไม่พบอุปกรณ์ที่จับคู่ไว้", "No paired devices found"),
                             style = MaterialTheme.typography.titleMedium,
                             color = MbText
                         )
                         Text(
-                            text = "1. เปิดสวิตช์กุญแจและเสียบตัวแปลงที่รถ\n2. ไปตั้งค่า Bluetooth แล้วจับคู่ (รหัสผ่านมักเป็น 1234 หรือ 0000)\n3. กลับมากดรีเฟรชด้านบน",
+                            text = tr(
+                                lang,
+                                "1. เปิดสวิตช์กุญแจและเสียบตัวแปลงที่รถ\n2. ไปตั้งค่า Bluetooth แล้วจับคู่ (รหัสผ่านมักเป็น 1234 หรือ 0000)\n3. กลับมากดรีเฟรชด้านบน",
+                                "1. Turn ignition ON and plug adapter into the bike\n2. Pair in Bluetooth Settings (PIN is usually 1234 or 0000)\n3. Return and tap refresh above"
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextMuted
                         )
@@ -170,7 +184,7 @@ fun BluetoothDeviceSheet(
                         ) {
                             Icon(Icons.Default.SettingsBluetooth, contentDescription = null, tint = MbLavenderSoft, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("ไปหน้าตั้งค่า Bluetooth", color = MbLavenderSoft)
+                            Text(tr(lang, "ไปหน้าตั้งค่า Bluetooth", "Bluetooth Settings"), color = MbLavenderSoft)
                         }
                     }
                 }

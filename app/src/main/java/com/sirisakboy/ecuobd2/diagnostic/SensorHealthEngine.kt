@@ -258,9 +258,9 @@ object SensorHealthEngine {
                     "TPS percentage out of valid range"
                 )
                 !s.engineRunning && pct > 98f -> EvalOutcome(
-                    SensorHealth.FAULT,
-                    "คันเร่งค้าง 100% ตรวจสายหรือกราวด์ TPS",
-                    "Stuck at 100% — check TPS wiring or ground"
+                    SensorHealth.DEGRADED,
+                    "คันเร่งอยู่ที่ 100% — หากปล่อยมือแล้วยังค้างให้ตรวจสาย/กราวด์ TPS",
+                    "Throttle at 100% — if hand is off grip, check TPS wiring/ground"
                 )
                 tpsJitter > 18f -> EvalOutcome(
                     SensorHealth.DEGRADED,
@@ -1044,7 +1044,7 @@ object SensorHealthEngine {
         val copy = SensorTextCatalog[copyKey]
         val rangeTh = overrideRangeTh ?: copy.normalRangeTh
         val rangeEn = overrideRangeEn ?: copy.normalRangeEn
-        if (value == null) {
+        if (value == null || !value.isFinite()) {
             return SensorReport(
                 id = id,
                 nameTh = copy.nameTh,
@@ -1077,7 +1077,7 @@ object SensorHealthEngine {
             unit = unit,
             normalRangeText = rangeTh,
             normalRangeEn = rangeEn,
-            normalizedRatio = (value / ratioMax.coerceAtLeast(1f)).coerceIn(0f, 1f),
+            normalizedRatio = (value / ratioMax.coerceAtLeast(1f)).takeIf { it.isFinite() }?.coerceIn(0f, 1f),
             summaryTh = out.summaryTh,
             summaryEn = out.summaryEn,
             checkNoDisassemblyTh = copy.checkTh,

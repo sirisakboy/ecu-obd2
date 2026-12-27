@@ -2,11 +2,9 @@
 import { ELM327, OBDError } from '../protocol/elm327.js';
 import { PIDS, DTC_INFO, READINESS_BITS } from '../protocol/pids.js';
 import { HondaECU, ECUSTATE, ECUSTATE_NAMES, HONDA_DTC, toHexStr } from '../honda/kline.js';
-import { createSimulatorTransport } from '../transport/simulator.js';
 import { createBluetoothTransport } from '../transport/bluetooth.js';
 import { createSerialTransport } from '../transport/serial.js';
 import { createSerialRawTransport } from '../transport/serialRaw.js';
-import { createKlineSimulator } from '../transport/klineSimulator.js';
 import { createGauge, createTile } from './gauges.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -243,8 +241,13 @@ function renderDTCs() {
     for (const code of state.dtcs) {
       const li = document.createElement('li');
       li.className = 'dtc-row';
-      li.innerHTML = `<span class="dtc-code">${code}</span><span class="dtc-desc"></span>`;
-      li.querySelector('.dtc-desc').textContent = DTC_INFO[code] || 'Manufacturer specific code';
+      const codeEl = document.createElement('span');
+      codeEl.className = 'dtc-code';
+      codeEl.textContent = code;
+      const descEl = document.createElement('span');
+      descEl.className = 'dtc-desc';
+      descEl.textContent = DTC_INFO[code] || 'Manufacturer specific code';
+      li.append(codeEl, descEl);
       li.title = 'Click to read freeze frame';
       li.addEventListener('click', () => showFreeze(code));
       list.appendChild(li);
@@ -304,23 +307,41 @@ const FREEZE_LABELS = [
 async function showFreeze(code) {
   const box = $('#freeze');
   box.classList.remove('hidden');
-  box.innerHTML = `<div class="freeze-title">Freeze frame — ${code}</div>`;
+  box.innerHTML = '';
+  const title = document.createElement('div');
+  title.className = 'freeze-title';
+  title.textContent = `Freeze frame — ${code}`;
+  box.appendChild(title);
   try {
     const ff = await state.obd.readFreezeFrameDtc(code);
     const rows = FREEZE_LABELS.filter(([k]) => ff[k] != null);
     if (!rows.length) {
-      box.insertAdjacentHTML('beforeend', '<div class="dtc-empty">ECU returned no freeze-frame data.</div>');
+      const empty = document.createElement('div');
+      empty.className = 'dtc-empty';
+      empty.textContent = 'ECU returned no freeze-frame data.';
+      box.appendChild(empty);
       return;
     }
     const grid = document.createElement('div');
     grid.className = 'freeze-grid';
     for (const [key, label, fmt] of rows) {
-      grid.insertAdjacentHTML('beforeend',
-        `<div class="freeze-item"><span class="freeze-label">${label}</span><span class="freeze-value mono">${fmt(ff[key])}</span></div>`);
+      const item = document.createElement('div');
+      item.className = 'freeze-item';
+      const lbl = document.createElement('span');
+      lbl.className = 'freeze-label';
+      lbl.textContent = label;
+      const val = document.createElement('span');
+      val.className = 'freeze-value mono';
+      val.textContent = fmt(ff[key]);
+      item.append(lbl, val);
+      grid.appendChild(item);
     }
     box.appendChild(grid);
   } catch (e) {
-    box.insertAdjacentHTML('beforeend', `<div class="dtc-empty">No freeze frame: ${e.message}</div>`);
+    const empty = document.createElement('div');
+    empty.className = 'dtc-empty';
+    empty.textContent = `No freeze frame: ${e.message}`;
+    box.appendChild(empty);
   }
 }
 
@@ -351,17 +372,14 @@ async function connect() {
   try {
     const device = state.device;
     let transport;
-    if (device === 'sim') {
-      const { transport: t, car } = createSimulatorTransport({ log: (m, d, k) => logLine(m, d, k) });
-      transport = t;
-      state.sim = car;
-      logLine('Simulator created (CAN 413, virtual 600cc 4-cyl bike engine)');
-    } else if (device === 'bluetooth') {
+    if (device === 'bluetooth') {
       transport = await createBluetoothTransport({ log: (m) => logLine(m, 'info') });
       state.sim = null;
-    } else {
+    } else if (device === 'serial') {
       transport = await createSerialTransport({ log: (m) => logLine(m, 'info'), baudRate: Number($('#baud').value) });
       state.sim = null;
+    } else {
+      throw new Error('Simulator mode has been removed. Please connect real hardware via Bluetooth or USB Serial.');
     }
 
     await transport.init();
@@ -417,7 +435,6 @@ async function connect() {
     updateBadges();
 
     startPolling();
-    if (device === 'sim') $('#sim-panel').classList.remove('hidden');
     logLine('Connected. Live data polling started.', 'info', 'ok');
   } catch (e) {
     logLine(`Connect failed: ${e.message}`, 'info', 'error');
@@ -503,14 +520,11 @@ async function bikeConnect() {
   bike.busy = true;
   try {
     const device = $('#bike-device').value;
-    let transport;
-    if (device === 'sim') {
-      transport = createKlineSimulator({ log: (m) => bikeLog(m) });
-      bike.sim = transport;
-    } else {
-      transport = await createSerialRawTransport({ log: (m) => bikeLog(m), baudRate: 10400 });
-      bike.sim = null;
+    if (device !== 'serial') {
+      throw new Error('K-line simulator has been removed. Please connect an FTDI / K-line USB Serial adapter.');
     }
+    const transport = await createSerialRawTransport({ log: (m) => bikeLog(m), baudRate: 10400 });
+    bike.sim = null;
     await transport.init();
     transport.onClose(() => {
       bikeLog('K-line link dropped', 'info', 'error');
@@ -520,7 +534,7 @@ async function bikeConnect() {
     bike.transport = transport;
     bike.connected = true;
     setBikeUI(true);
-    $('#bike-sim-panel').classList.toggle('hidden', device !== 'sim');
+    $('#bike-sim-panel')?.classList.add('hidden');
     bikeLog('K-line connected');
     await bikeDetectState();
   } catch (e) {
@@ -555,31 +569,49 @@ async function bikeDisconnect() {
 
 async function bikePing() {
   if (!bike.ecu) return;
-  const ok = await bike.ecu.ping();
-  bikeLog(`ping: ${ok ? 'OK' : 'no response'}`, 'info', ok ? 'ok' : 'error');
-  toast(ok ? 'Ping OK' : 'Ping failed — no response from ECU', !ok);
+  try {
+    const ok = await bike.ecu.ping();
+    bikeLog(`ping: ${ok ? 'OK' : 'no response'}`, 'info', ok ? 'ok' : 'error');
+    toast(ok ? 'Ping OK' : 'Ping failed — no response from ECU', !ok);
+  } catch (e) {
+    bikeLog(`ping error: ${e.message}`, 'info', 'error');
+    toast(`Ping failed: ${e.message}`, true);
+  }
 }
 
 async function bikeDetectState() {
   if (!bike.ecu) return;
-  bikeLog('detecting ECU state…', 'info');
-  const s = await bike.ecu.detectEcuState();
-  bikeStateBadge(s);
-  bikeLog(`ECU state: ${ECUSTATE_NAMES[s]}`, 'info', s === ECUSTATE.OK ? 'ok' : 'warn');
+  try {
+    bikeLog('detecting ECU state…', 'info');
+    const s = await bike.ecu.detectEcuState();
+    bikeStateBadge(s);
+    bikeLog(`ECU state: ${ECUSTATE_NAMES[s]}`, 'info', s === ECUSTATE.OK ? 'ok' : 'warn');
+  } catch (e) {
+    bikeLog(`detect state error: ${e.message}`, 'info', 'error');
+    toast(`Detect state failed: ${e.message}`, true);
+  }
 }
 
 function renderBikeFaults(faults) {
   const render = (el, codes) => {
     el.innerHTML = '';
     if (!codes.length) {
-      el.innerHTML = '<li class="dtc-empty">No fault codes</li>';
+      const empty = document.createElement('li');
+      empty.className = 'dtc-empty';
+      empty.textContent = 'No fault codes';
+      el.appendChild(empty);
       return;
     }
     for (const c of codes) {
       const li = document.createElement('li');
       li.className = 'dtc-row';
-      li.innerHTML = `<span class="dtc-code">${c}</span><span class="dtc-desc"></span>`;
-      li.querySelector('.dtc-desc').textContent = HONDA_DTC[c] || 'Honda code (no description)';
+      const codeEl = document.createElement('span');
+      codeEl.className = 'dtc-code';
+      codeEl.textContent = c;
+      const descEl = document.createElement('span');
+      descEl.className = 'dtc-desc';
+      descEl.textContent = HONDA_DTC[c] || 'Honda code (no description)';
+      li.append(codeEl, descEl);
       el.appendChild(li);
     }
   };
@@ -589,31 +621,49 @@ function renderBikeFaults(faults) {
 
 async function bikeReadFaults() {
   if (!bike.ecu) return;
-  bikeLog('reading faults (74 current / 73 past)…', 'info');
-  const f = await bike.ecu.getFaults();
-  renderBikeFaults(f);
-  bikeLog(`faults: ${f.current.length} current, ${f.past.length} past`, 'info');
+  try {
+    bikeLog('reading faults (74 current / 73 past)…', 'info');
+    const f = await bike.ecu.getFaults();
+    renderBikeFaults(f);
+    bikeLog(`faults: ${f.current.length} current, ${f.past.length} past`, 'info');
+  } catch (e) {
+    bikeLog(`read faults error: ${e.message}`, 'info', 'error');
+    toast(`Read faults failed: ${e.message}`, true);
+  }
 }
 
 async function bikeProbeTables() {
   if (!bike.ecu) return;
-  bikeLog('probing info tables (71)…', 'info');
-  const tables = await bike.ecu.probeTables();
-  const box = $('#bike-tables');
-  box.innerHTML = '';
-  $('#bike-tables-panel').classList.remove('hidden');
-  const entries = Object.entries(tables);
-  if (!entries.length) {
-    box.innerHTML = '<div class="dtc-empty">No tables found (probe failed)</div>';
-    return;
+  try {
+    bikeLog('probing info tables (71)…', 'info');
+    const tables = await bike.ecu.probeTables();
+    const box = $('#bike-tables-grid');
+    box.innerHTML = '';
+    $('#bike-tables-panel').classList.remove('hidden');
+    const entries = Object.entries(tables);
+    if (!entries.length) {
+      const empty = document.createElement('div');
+      empty.className = 'dtc-empty';
+      empty.textContent = 'No tables found (probe failed)';
+      box.appendChild(empty);
+      return;
+    }
+    for (const [t, [, rdata]] of entries) {
+      const d = document.createElement('div');
+      d.className = 'table-item';
+      const nameEl = document.createElement('span');
+      nameEl.className = 't-name';
+      nameEl.textContent = `0x${Number(t).toString(16).padStart(2, '0')}`;
+      const hexEl = document.createElement('span');
+      hexEl.textContent = toHexStr(rdata);
+      d.append(nameEl, hexEl);
+      box.appendChild(d);
+    }
+    bikeLog(`tables: ${entries.length} found`, 'info', 'ok');
+  } catch (e) {
+    bikeLog(`probe tables error: ${e.message}`, 'info', 'error');
+    toast(`Probe tables failed: ${e.message}`, true);
   }
-  for (const [t, [, rdata]] of entries) {
-    const d = document.createElement('div');
-    d.className = 'table-item';
-    d.innerHTML = `<span class="t-name">0x${Number(t).toString(16).padStart(2, '0')}</span><span>${toHexStr(rdata)}</span>`;
-    box.appendChild(d);
-  }
-  bikeLog(`tables: ${entries.length} found`, 'info', 'ok');
 }
 
 const BIKE_FLASH_WARNINGS = {
@@ -674,6 +724,7 @@ async function romRead() {
 function romLoadFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
+    if (!(reader.result instanceof ArrayBuffer)) return;
     romBytes = new Uint8Array(reader.result);
     const crc = crc32(romBytes).toString(16).padStart(8, '0').toUpperCase();
     showRomInfo(`loaded ${file.name} — ${fmtSize(romBytes.length)} — CRC32 ${crc} (ready to write)`);
@@ -764,12 +815,18 @@ function wireServiceLabel() {
   dateField.value = new Date().toISOString().slice(0, 10);
   try {
     activeServiceJob = JSON.parse(localStorage.getItem(SERVICE_JOB_STORAGE) || 'null');
-    if (activeServiceJob && typeof activeServiceJob === 'object') {
+    if (activeServiceJob && typeof activeServiceJob === 'object' && !Array.isArray(activeServiceJob)) {
       for (const [key, value] of Object.entries(activeServiceJob)) {
+        if (!Object.hasOwn(activeServiceJob, key)) continue;
         const field = form.elements.namedItem(key);
-        if (field) field.value = value;
+        if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) {
+          field.value = value == null ? '' : String(value);
+        }
       }
-      $('#job-state').textContent = `OPEN · ${activeServiceJob.jobNumber}`;
+      if (typeof activeServiceJob.jobNumber === 'string' && activeServiceJob.jobNumber.trim()) {
+        $('#job-state').textContent = `OPEN · ${activeServiceJob.jobNumber.trim()}`;
+        $('#job-state').classList.add('open');
+      }
     } else activeServiceJob = null;
   } catch { activeServiceJob = null; }
   form.addEventListener('input', updateServiceLabel);

@@ -276,7 +276,8 @@ fun DynoScreen(
                     maxPower = if (isMoto) 18f else 6f,
                     isConnected = ui.isConnected,
                     powerLabel = if (isMoto) tr(lang, "ดัชนีกำลัง", "Load index") else tr(lang, "กำลัง kW", "Power kW"),
-                    onConnectPrompt = { viewModel.openDeviceSheet(context) }
+                    onConnectPrompt = { viewModel.openDeviceSheet(context) },
+                    lang = lang
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
