@@ -10,6 +10,8 @@ import { createKlineSimulator } from '../transport/klineSimulator.js';
 import { createGauge, createTile } from './gauges.js';
 
 const $ = (sel) => document.querySelector(sel);
+const SERVICE_JOB_STORAGE = 'motorboy-service-job-v1';
+let activeServiceJob = null;
 
 const LIVE_PIDS = [0x01, 0x0c, 0x0d, 0x0e, 0x08, 0x24, 0x25, 0x2f, 0x0b, 0x11, 0x04, 0x05, 0x42];
 
@@ -740,9 +742,66 @@ async function bikeFlash(kind) {
   }
 }
 
+// ------------------------------------------------------ workshop service label
+function updateServiceLabel() {
+  const values = {
+    date: $('#job-date').value ? new Date(`${$('#job-date').value}T12:00:00`).toLocaleDateString('th-TH') : '—',
+    model: $('#job-model').value.trim() || '—',
+    plate: $('#job-plate').value.trim() || '—',
+    work: $('#job-work').value.trim() || '—',
+    technician: $('#job-technician').value.trim() || '—',
+  };
+  $('#label-date').textContent = values.date;
+  $('#label-model').textContent = values.model;
+  $('#label-plate').textContent = values.plate;
+  $('#label-work').textContent = values.work;
+  $('#label-technician').textContent = values.technician;
+}
+
+function wireServiceLabel() {
+  const form = $('#service-job-form');
+  const dateField = $('#job-date');
+  dateField.value = new Date().toISOString().slice(0, 10);
+  try {
+    activeServiceJob = JSON.parse(localStorage.getItem(SERVICE_JOB_STORAGE) || 'null');
+    if (activeServiceJob && typeof activeServiceJob === 'object') {
+      for (const [key, value] of Object.entries(activeServiceJob)) {
+        const field = form.elements.namedItem(key);
+        if (field) field.value = value;
+      }
+      $('#job-state').textContent = `OPEN · ${activeServiceJob.jobNumber}`;
+    } else activeServiceJob = null;
+  } catch { activeServiceJob = null; }
+  form.addEventListener('input', updateServiceLabel);
+  form.addEventListener('change', updateServiceLabel);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const job = Object.fromEntries(new FormData(form).entries());
+    job.jobNumber = job.jobNumber.trim() || `MB-${new Date().toISOString().slice(2, 10).replaceAll('-', '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    $('#job-number').value = job.jobNumber;
+    activeServiceJob = { ...job, updatedAt: new Date().toISOString() };
+    try {
+      localStorage.setItem(SERVICE_JOB_STORAGE, JSON.stringify(activeServiceJob));
+      $('#job-state').textContent = `OPEN · ${job.jobNumber}`;
+      $('#job-state').classList.add('open');
+      updateServiceLabel();
+      toast(`เปิดใบงาน ${job.jobNumber} แล้ว`);
+    } catch {
+      toast('บันทึกใบงานในเบราว์เซอร์ไม่สำเร็จ', true);
+    }
+  });
+  $('#print-job-label').addEventListener('click', () => {
+    updateServiceLabel();
+    window.print();
+  });
+  updateServiceLabel();
+}
+
 // -------------------------------------------------------------------- wiring
 
 async function wire() {
+  wireServiceLabel();
   const deviceSel = $('#device');
   deviceSel.addEventListener('change', () => {
     state.device = deviceSel.value;
