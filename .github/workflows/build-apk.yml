@@ -204,13 +204,17 @@ jobs:
           - Honda K-line bike ECU flashing & DTC inspection
           - Built-in virtual motorcycle engine simulator
           EOF
-          echo "" >> notes.md
-          echo "Commit: ${{ github.sha }}" >> notes.md
-          echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> notes.md
           title="APK build #${{ github.run_number }}"
+          {
+            echo ""
+            echo "Commit: ${{ github.sha }}"
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            if [ "${{ inputs.skip_tests }}" = "true" ]; then
+              echo ""
+              echo "> ⚠ Built with \`skip_tests=true\` — ข้าม Kotlin unit tests + static checks"
+            fi
+          } >> notes.md
           if [ "${{ inputs.skip_tests }}" = "true" ]; then
-            echo "" >> notes.md
-            echo "> ⚠ Built with \`skip_tests=true\` — ข้าม Kotlin unit tests + static checks" >> notes.md
             title="$title (tests skipped)"
           fi
           # Re-runs reuse the tag instead of failing on "release already exists".
