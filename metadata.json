@@ -1,6 +1,6 @@
 {
-  "name": "ECU OBD2",
-  "description": "Motorcycle ECU diagnostic tool & Honda K-line protocol dashboard with live gauges, DTC code reader, ROM manager, and simulator.",
+  "name": "Motoboy Dyno",
+  "description": "Calm Bluetooth SPP dyno test and non-invasive sensor diagnostics for Asian motorbikes and E-bikes, built for small rural repair shops.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

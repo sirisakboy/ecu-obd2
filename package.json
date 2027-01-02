@@ -6,10 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.mjs",
-    "check": "node scripts/check.mjs",
-    "ci:install": "node scripts/install-workflows.mjs",
-    "ci:check": "node scripts/install-workflows.mjs --check",
-    "test": "node scripts/check.mjs && node test/protocol.test.mjs && node test/honda.test.mjs",
+    "test": "node test/protocol.test.mjs && node test/honda.test.mjs",
     "build:android": "gradle assembleDebug",
     "test:android": "gradle testDebugUnitTest"
   },

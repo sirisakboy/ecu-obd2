@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="th">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ECU OBD2 — Motorcycle ECU Tool</title>
+  <title>MotorBoy Workshop · Motorcycle Diagnostics</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">⬡ ECU <span>OBD2</span> <small class="brand-sub">🏍️ BIKE ECU</small></div>
+    <div class="brand"><span class="brand-mark">MB</span><span class="brand-name">Motor<span>Boy</span></span><small class="brand-sub">WORKSHOP SERVICE · ECU DIAGNOSTICS</small></div>
     <div class="topbar-status">
       <span id="conn-dot" class="dot off"></span>
       <span id="conn-text" class="conn-text">Disconnected</span>
@@ -21,6 +21,52 @@
   </header>
 
   <main>
+    <section class="workshop-hero">
+      <div class="hero-copy">
+        <div class="hero-kicker"><span class="red-rule"></span> WORKSHOP SERVICE-LABEL SYSTEM <span class="bay-tag">SERVICE BAY 01</span></div>
+        <h1>งานซ่อมมีระบบ<br><span>บริการไว ไว้ใจบอย</span></h1>
+        <p>บันทึกข้อมูลรถและอาการก่อนเริ่มตรวจ พร้อมพิมพ์สติกเกอร์ส่งมอบรถจากใบงานเดียว</p>
+      </div>
+      <div class="hero-callout"><span>นัดหมาย / สอบถาม</span><strong>082-213-4904</strong><small>ช่างบอย · หนองตาไก้</small></div>
+    </section>
+
+    <section class="shop-layout" aria-label="Workshop service job">
+      <form class="card intake-card" id="service-job-form">
+        <div class="section-heading"><div><span class="step-no">01</span><div><p class="section-kicker">SERVICE INTAKE</p><h2>เปิดใบรับซ่อม</h2></div></div><span class="job-state" id="job-state">NEW JOB</span></div>
+        <div class="intake-grid">
+          <label>วันที่รับรถ<input id="job-date" name="date" type="date" required /></label>
+          <label>ชื่อลูกค้า<input id="job-customer" name="customer" placeholder="ชื่อลูกค้า / บริษัท" /></label>
+          <label>รุ่นรถ<input id="job-model" name="model" placeholder="เช่น Honda Wave 125i" required /></label>
+          <label>ทะเบียน / รหัสรถ<input id="job-plate" name="plate" placeholder="เช่น 1กก 1234" required /></label>
+          <label class="field-wide">รายการตรวจ / อาการ<input id="job-work" name="work" placeholder="เช่น ไฟโชว์ · สตาร์ตไม่ติด · เช็กระบบไฟ" required /></label>
+          <label>ช่างผู้รับผิดชอบ<input id="job-technician" name="technician" value="บอย" /></label>
+          <label>เลขที่ใบงาน<input id="job-number" name="jobNumber" placeholder="สร้างให้อัตโนมัติ" /></label>
+        </div>
+        <div class="intake-footer"><span>ข้อมูลนี้ใช้ทำป้ายงานซ่อมสำหรับติดรถ</span><button class="btn primary" type="submit">สร้างใบงาน <b>↗</b></button></div>
+        <div class="shop-service-list"><span>งานบริการ</span><b>ซ่อมรถจักรยานยนต์</b><b>รถไฟฟ้า</b><b>จูนไฟ–น้ำมัน</b><b>อ่านโค้ด ECU</b><b>เช็กระบบไฟ</b></div>
+      </form>
+
+      <aside class="card label-card">
+        <div class="section-heading"><div><span class="step-no">02</span><div><p class="section-kicker">WORKSHOP LABEL · 120 × 80 MM</p><h2>ตัวอย่างป้ายงาน</h2></div></div><button id="print-job-label" class="btn small" type="button">พิมพ์ป้าย</button></div>
+        <div class="service-label" id="service-label-preview">
+          <div class="label-top">
+            <div class="label-brand"><span class="label-moto-icon">✦</span><div><strong>Motor<span>Boy</span></strong><small>บอย อะไหล่ยนต์</small></div></div>
+            <div class="label-contact"><b>ช่าง บอย · หนองตาไก้</b><span>☎ 082-213-4904</span></div>
+          </div>
+          <div class="label-services"><span>รับซ่อม</span><b>รถจักรยานยนต์</b><b>รถจักรยานยนต์ไฟฟ้า</b><b>จูนไฟ–น้ำมัน · อ่านโค้ด</b></div>
+          <div class="label-fields">
+            <div><b>วันที่</b><span id="label-date">—</span></div>
+            <div><b>รุ่นรถ</b><span id="label-model">—</span></div>
+            <div class="label-work"><b>งานซ่อม / อาการ</b><span id="label-work">—</span></div>
+            <div><b>ทะเบียน</b><span id="label-plate">—</span></div>
+            <div><b>ช่าง</b><span id="label-technician">บอย</span></div>
+          </div>
+          <div class="label-slogan"><span>⚒</span> งานดี · บริการไว · ไว้ใจบอย</div>
+        </div>
+        <p class="label-note">แก้ไขข้อมูลใบงานด้านซ้าย แล้วพิมพ์ป้ายสำหรับติดรถหรือส่งมอบลูกค้า</p>
+      </aside>
+    </section>
+
     <!-- Connection -->
     <section class="card">
       <h2>Connection</h2>
@@ -29,7 +75,6 @@
           <select id="device">
             <option value="bluetooth">ELM327 — Bluetooth (BLE)</option>
             <option value="serial">ELM327 — USB Serial</option>
-            <option value="sim">Simulator (demo, no hardware)</option>
           </select>
         </label>
         <label>Protocol
@@ -84,7 +129,6 @@
       <div class="controls-row">
         <label>Device
           <select id="bike-device">
-            <option value="sim">Simulator (demo, no hardware)</option>
             <option value="serial">FTDI / K-line dongle — Serial 10400</option>
           </select>
         </label>
@@ -126,7 +170,7 @@
 
       <div id="bike-tables-panel" class="hidden">
         <h3 class="panel-title">Info tables <span class="mono dim">71</span></h3>
-        <div id="bike-tables" class="tables-grid"></div>
+        <div id="bike-tables-grid" class="tables-grid"></div>
       </div>
 
       <div class="rom-zone">
@@ -241,7 +285,7 @@
   <footer class="footer">
     ECU OBD2 — Motorcycle ECU tool. OBD-II mode: ELM327 line protocol (SAE J1979) via BLE/USB Serial.
     Bike mode: Honda K-line (JS port of sirisakboy/eculib) via FTDI @ 10400 baud.
-    Simulator modes need no hardware. Flash/recovery tools for advanced users — reference use only.
+    Flash/recovery tools for advanced users — reference use only.
   </footer>
 
   <div id="toast" class="toast hidden"></div>

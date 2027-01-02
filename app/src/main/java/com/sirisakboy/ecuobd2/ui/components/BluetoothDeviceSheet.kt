@@ -1,0 +1,253 @@
+package com.sirisakboy.ecuobd2.ui.components
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.sirisakboy.ecuobd2.diagnostic.tr
+import com.sirisakboy.ecuobd2.transport.BluetoothSppHelper
+import com.sirisakboy.ecuobd2.transport.PairedBtDevice
+import com.sirisakboy.ecuobd2.ui.MainUiState
+import com.sirisakboy.ecuobd2.ui.theme.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BluetoothDeviceSheet(
+    uiState: MainUiState,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectDevice: (PairedBtDevice) -> Unit
+) {
+    val context = LocalContext.current
+    val lang = uiState.language
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        onRefresh()
+    }
+
+    LaunchedEffect(Unit) {
+        onRefresh()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MbSurface,
+        contentColor = MbText,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr(lang, "อุปกรณ์ Bluetooth", "Bluetooth Devices"),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MbText
+                    )
+                    Text(
+                        text = "ELM327 · HC-05 · ESP32 SPP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MbTextMuted
+                    )
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.testTag("button_refresh_bt")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = tr(lang, "รีเฟรชรายการอุปกรณ์", "Refresh device list"),
+                        tint = MbSky
+                    )
+                }
+            }
+
+            if (!uiState.btPermissionGranted) {
+                CalmCard(borderColor = MbAmber.copy(alpha = 0.4f)) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = MbAmber
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = tr(
+                                    lang,
+                                    "เปิดสิทธิ์ Bluetooth เพื่อแสดงรายการอุปกรณ์",
+                                    "Allow Bluetooth to list paired devices"
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MbText
+                            )
+                            CalmPrimaryButton(
+                                text = tr(lang, "อนุญาต Bluetooth", "Allow Bluetooth"),
+                                icon = Icons.Default.Bluetooth,
+                                onClick = {
+                                    permissionLauncher.launch(BluetoothSppHelper.requiredPermissions())
+                                },
+                                testTag = "button_grant_bt_permission"
+                            )
+                        }
+                    }
+                }
+            } else if (!uiState.btEnabled) {
+                CalmCard(borderColor = MbPeach.copy(alpha = 0.4f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = tr(
+                                lang,
+                                "กรุณาเปิด Bluetooth ก่อนเชื่อมต่อ",
+                                "Turn on Bluetooth to connect"
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MbText
+                        )
+                        CalmPrimaryButton(
+                            text = tr(lang, "เปิดตั้งค่า BT", "Bluetooth Settings"),
+                            icon = Icons.Default.SettingsBluetooth,
+                            onClick = {
+                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            }
+                        )
+                    }
+                }
+            } else if (uiState.pairedDevices.isEmpty()) {
+                CalmCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BluetoothDisabled,
+                            contentDescription = null,
+                            tint = MbTextFaint,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Text(
+                            text = tr(lang, "ไม่พบอุปกรณ์ที่จับคู่", "No paired devices"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MbText
+                        )
+                        Text(
+                            text = tr(
+                                lang,
+                                "1. เสียบตัวแปลงและเปิดกุญแจ\n2. จับคู่ในตั้งค่า BT (PIN 1234 / 0000)\n3. กลับมากดรีเฟรช",
+                                "1. Plug in adapter & turn key ON\n2. Pair in BT Settings (PIN 1234 / 0000)\n3. Return and tap refresh"
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MbTextMuted
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MbLavenderSoft.copy(alpha = 0.5f)),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Default.SettingsBluetooth, contentDescription = null, tint = MbLavenderSoft, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(tr(lang, "ตั้งค่า BT", "BT Settings"), color = MbLavenderSoft)
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(uiState.pairedDevices, key = { it.address }) { dev ->
+                        val shape = RoundedCornerShape(14.dp)
+                        Surface(
+                            color = MbSurfaceSunken,
+                            shape = shape,
+                            border = BorderStroke(1.dp, MbLine),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .clickable { onSelectDevice(dev) }
+                                .testTag("bt_device_${dev.address}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MbLavender.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.BluetoothConnected,
+                                        contentDescription = null,
+                                        tint = MbLavenderSoft,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = dev.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MbText,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = dev.address,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFont),
+                                        color = MbTextFaint
+                                    )
+                                }
+                                CalmStatusPill(
+                                    label = dev.badge,
+                                    color = if (dev.badge.contains("E-Bike")) MbMint else MbSky
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

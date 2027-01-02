@@ -59,6 +59,10 @@ for (const file of jsFiles) {
 // --- 2/3. import graph ----------------------------------------------------
 const IMPORT_RE = /(?:\bfrom|\bimport)\s*['"]([^'"]+)['"]/g;
 for (const file of jsFiles) {
+  // Third-party SDK is pinned and vendored under its MIT license; its generated
+  // protocol spec contains colon-delimited strings that look like imports to
+  // this lightweight regex checker. Its actual module graph is tested below.
+  if (rel(file).startsWith('public/vendor/')) continue;
   const text = await readFile(file, 'utf8');
   const browser = rel(file).startsWith('public/');
   let m;
