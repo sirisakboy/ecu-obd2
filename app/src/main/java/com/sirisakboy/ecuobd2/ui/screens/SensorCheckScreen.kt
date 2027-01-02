@@ -19,19 +19,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sirisakboy.ecuobd2.diagnostic.AppLanguage
-import com.sirisakboy.ecuobd2.diagnostic.SensorGroup
 import com.sirisakboy.ecuobd2.diagnostic.SensorHealth
 import com.sirisakboy.ecuobd2.diagnostic.SensorReport
 import com.sirisakboy.ecuobd2.diagnostic.tr
 import com.sirisakboy.ecuobd2.ui.MainViewModel
 import com.sirisakboy.ecuobd2.ui.components.CalmCard
-import com.sirisakboy.ecuobd2.ui.components.CalmPrimaryButton
 import com.sirisakboy.ecuobd2.ui.components.CalmProgressBar
 import com.sirisakboy.ecuobd2.ui.components.CalmStatusPill
 import com.sirisakboy.ecuobd2.ui.theme.*
@@ -41,7 +38,6 @@ fun SensorCheckScreen(
     viewModel: MainViewModel,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val ui by viewModel.uiState.collectAsState()
     val lang = ui.language
     var filterKey by remember { mutableStateOf("ALL") }
@@ -71,38 +67,38 @@ fun SensorCheckScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("screen_sensors"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header Summary Card
+        // Compact Summary Header (BT connect lives globally in TopAppBar)
         item {
-            CalmCard(heroTint = true) {
+            CalmCard(heroTint = true, contentPadding = PaddingValues(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = tr(
                                 lang,
-                                "เช็กเซ็นเซอร์ครบ ${ui.sensorReports.size} รายการ",
-                                "Check all ${ui.sensorReports.size} sensors"
+                                "เซ็นเซอร์ (${ui.sensorReports.size})",
+                                "Sensors (${ui.sensorReports.size})"
                             ),
                             style = MaterialTheme.typography.titleLarge,
                             color = MbText
                         )
                         Text(
-                            text = tr(
-                                lang,
-                                "ตรวจทั้งแรงดันดิบ สวิตช์ขาตั้ง ปั๊มติ๊ก รีเลย์สตาร์ท โดยไม่ต้องถอดชุดสี",
-                                "Raw voltages, switches, fuel pump & relays without removing fairings"
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MbTextMuted
+                            text = if (ui.isConnected) {
+                                tr(lang, "แตะการ์ดเพื่อดูวิธีเช็ก", "Tap card for check tips")
+                            } else {
+                                tr(lang, "แตะ 'ต่อ BT' ด้านบนเพื่อเริ่ม", "Tap 'BT' above to start")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MbTextMuted,
+                            maxLines = 1
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
                         onClick = { isGridView = !isGridView },
                         modifier = Modifier
@@ -114,56 +110,42 @@ fun SensorCheckScreen(
                         Icon(
                             imageVector = if (isGridView) Icons.Default.ViewAgenda else Icons.Default.GridView,
                             contentDescription = if (isGridView) {
-                                tr(lang, "สลับเป็นการ์ดละเอียด", "Switch to detail cards")
+                                tr(lang, "มุมมองรายการ", "List view")
                             } else {
-                                tr(lang, "สลับเป็นตาราง Live Dashboard", "Switch to Live Dashboard grid")
+                                tr(lang, "มุมมองตาราง", "Grid view")
                             },
-                            tint = MbSky
+                            tint = MbSky,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     HealthStatBox(SensorHealth.NORMAL.label(lang), normalCount, MbMint, Modifier.weight(1f))
                     HealthStatBox(SensorHealth.DEGRADED.label(lang), degradedCount, MbAmber, Modifier.weight(1f))
                     HealthStatBox(SensorHealth.FAULT.label(lang), faultCount, MbPeach, Modifier.weight(1f))
                     HealthStatBox(SensorHealth.WAITING.label(lang), waitingCount, MbTextFaint, Modifier.weight(1f))
                 }
-
-                if (!ui.isConnected) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    CalmPrimaryButton(
-                        text = tr(
-                            lang,
-                            "เชื่อมต่อ Bluetooth SPP เพื่อเริ่มตรวจ",
-                            "Connect Bluetooth SPP to start"
-                        ),
-                        icon = Icons.Default.Bluetooth,
-                        onClick = { viewModel.openDeviceSheet(context) },
-                        modifier = Modifier.fillMaxWidth(),
-                        testTag = "button_sensor_connect_bt"
-                    )
-                }
             }
         }
 
-        // Scrollable Status & Group Filter Chips
+        // Scrollable Filter Chips
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val baseChips = listOf(
-                    "ALL" to tr(lang, "ทั้งหมด (${ui.sensorReports.size})", "All (${ui.sensorReports.size})"),
-                    "ISSUE" to tr(lang, "ต้องเช็ก (${faultCount + degradedCount})", "Needs Check (${faultCount + degradedCount})"),
-                    "OK" to tr(lang, "ปกติ ($normalCount)", "Normal ($normalCount)")
+                    "ALL" to tr(lang, "ทั้งหมด", "All"),
+                    "ISSUE" to tr(lang, "ต้องเช็ก (${faultCount + degradedCount})", "Issues (${faultCount + degradedCount})"),
+                    "OK" to tr(lang, "ปกติ", "OK")
                 ) + availableGroups.map { it.name to it.label(lang) }
 
                 baseChips.forEach { (key, label) ->
@@ -171,7 +153,7 @@ fun SensorCheckScreen(
                     FilterChip(
                         selected = selected,
                         onClick = { filterKey = key },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MbLavender.copy(alpha = 0.22f),
                             selectedLabelColor = MbLavenderSoft,
@@ -207,31 +189,21 @@ fun SensorCheckScreen(
                             imageVector = Icons.Default.CheckCircleOutline,
                             contentDescription = null,
                             tint = MbMint,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                         Text(
                             text = if (filterKey == "ISSUE") {
-                                tr(lang, "ยังไม่พบเซ็นเซอร์เสื่อมสภาพหรือเสียหาย", "No degraded or faulty sensors yet")
+                                tr(lang, "ไม่พบรายการผิดปกติ", "No issues detected")
                             } else {
-                                tr(lang, "ไม่มีรายการในหมวดนี้", "No sensors in this group")
+                                tr(lang, "ไม่มีรายการในหมวดนี้", "No items here")
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = MbText
-                        )
-                        Text(
-                            text = tr(
-                                lang,
-                                "แตะ 'ทั้งหมด' เพื่อดูรายการและวิธีตรวจโดยไม่รื้อแฟริ่ง",
-                                "Tap 'All' to view items and fairing-safe check tips"
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MbTextMuted
                         )
                     }
                 }
             }
         } else if (isGridView) {
-            // Compact Live_Dashboard 2-column matrix inspired by the user's reference photo
             val rows = filtered.chunked(2)
             items(rows) { rowItems ->
                 Row(
@@ -280,8 +252,8 @@ fun SensorCheckScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(rep.name(lang), style = MaterialTheme.typography.titleLarge, color = MbText)
                         Text(
-                            text = "${rep.shortCode} • ${rep.group.label(lang)}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = rep.shortCode,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFont),
                             color = MbTextFaint
                         )
                     }
@@ -304,7 +276,7 @@ fun SensorCheckScreen(
                         }
                     }
                     Text(
-                        text = tr(lang, "ค่ามาตรฐาน: ${rep.normalRange(lang)}", "Normal range: ${rep.normalRange(lang)}"),
+                        text = tr(lang, "เกณฑ์: ${rep.normalRange(lang)}", "Spec: ${rep.normalRange(lang)}"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MbTextFaint
                     )
@@ -312,13 +284,13 @@ fun SensorCheckScreen(
                     HorizontalDivider(color = MbLine)
                     AdviceLine(
                         icon = Icons.Default.Visibility,
-                        title = tr(lang, "วิธีเช็กโดยไม่ถอดชุดสี", "Fairing-safe check"),
+                        title = tr(lang, "วิธีเช็ก", "Check"),
                         body = rep.checkNoDisassembly(lang),
                         tint = MbSky
                     )
                     AdviceLine(
                         icon = Icons.Default.Savings,
-                        title = tr(lang, "ทริกประหยัดงบลูกค้า", "Budget-saving repair hint"),
+                        title = tr(lang, "ประหยัดงบ", "Save cost"),
                         body = rep.saveCostTip(lang),
                         tint = MbMint
                     )
@@ -379,21 +351,13 @@ private fun CompactSensorTile(
                 modifier = Modifier.size(14.dp)
             )
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = report.name(lang),
-            style = MaterialTheme.typography.labelSmall,
-            color = MbTextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = report.valueText,
                 fontFamily = JetBrainsMonoFont,
                 fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                 color = if (report.status == SensorHealth.WAITING) MbTextFaint else MbText,
                 maxLines = 1
             )
@@ -407,6 +371,14 @@ private fun CompactSensorTile(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = report.name(lang),
+            style = MaterialTheme.typography.labelSmall,
+            color = MbTextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -419,24 +391,25 @@ private fun HealthStatBox(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MbSurfaceSunken)
-            .border(1.dp, MbLine, RoundedCornerShape(14.dp))
-            .padding(vertical = 10.dp, horizontal = 6.dp),
+            .border(1.dp, MbLine, RoundedCornerShape(12.dp))
+            .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = count.toString(),
             fontFamily = JetBrainsMonoFont,
             fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             color = if (count > 0) color else MbTextFaint
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MbTextMuted,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -458,7 +431,7 @@ private fun SensorHealthCard(
             SensorHealth.DEGRADED -> MbAmber.copy(alpha = 0.4f)
             else -> MbLine
         },
-        contentPadding = PaddingValues(14.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -466,62 +439,48 @@ private fun SensorHealthCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = report.name(lang),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MbText
-                    )
-                    Text(
-                        text = report.shortCode,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFont),
-                        color = MbTextFaint
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = report.summary(lang),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MbTextMuted
+                    text = report.name(lang),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MbText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = report.shortCode,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFont),
+                    color = MbTextFaint,
+                    maxLines = 1
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            CalmStatusPill(label = report.status.label(lang), color = color, icon = icon)
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = report.valueText,
-                    fontFamily = JetBrainsMonoFont,
-                    fontWeight = FontWeight.Bold,
-                    color = if (report.status == SensorHealth.WAITING) MbTextFaint else MbText,
-                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
-                )
-                if (report.unit.isNotEmpty() && report.valueText != "--") {
-                    Spacer(modifier = Modifier.width(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = report.unit,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MbTextMuted,
-                        modifier = Modifier.padding(bottom = 2.dp)
+                        text = report.valueText,
+                        fontFamily = JetBrainsMonoFont,
+                        fontWeight = FontWeight.Bold,
+                        color = if (report.status == SensorHealth.WAITING) MbTextFaint else MbText,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1
                     )
+                    if (report.unit.isNotEmpty() && report.valueText != "--") {
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = report.unit,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MbTextMuted,
+                            maxLines = 1
+                        )
+                    }
                 }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = report.status.label(lang),
+                    tint = color,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-            Text(
-                text = tr(lang, "มาตรฐาน: ${report.normalRange(lang)}", "Spec: ${report.normalRange(lang)}"),
-                style = MaterialTheme.typography.labelSmall,
-                color = MbTextFaint
-            )
         }
 
         if (report.normalizedRatio != null) {
@@ -533,22 +492,36 @@ private fun SensorHealthCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp)
+                    .padding(top = 10.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MbSurfaceSunken)
                     .border(1.dp, MbLine, RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalmStatusPill(label = report.status.label(lang), color = color, icon = icon)
+                    Text(
+                        text = tr(lang, "เกณฑ์ ${report.normalRange(lang)}", "Spec ${report.normalRange(lang)}"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MbTextFaint
+                    )
+                }
+                Text(text = report.summary(lang), style = MaterialTheme.typography.bodyMedium, color = MbText)
+                HorizontalDivider(color = MbLine)
                 AdviceLine(
                     icon = Icons.Default.Visibility,
-                    title = tr(lang, "วิธีเช็กโดยไม่ถอดชุดสี", "Fairing-safe check"),
+                    title = tr(lang, "วิธีเช็ก", "Check"),
                     body = report.checkNoDisassembly(lang),
                     tint = MbSky
                 )
                 AdviceLine(
                     icon = Icons.Default.Savings,
-                    title = tr(lang, "ทริกประหยัดงบลูกค้า", "Budget-saving repair hint"),
+                    title = tr(lang, "ประหยัดงบ", "Save cost"),
                     body = report.saveCostTip(lang),
                     tint = MbMint
                 )

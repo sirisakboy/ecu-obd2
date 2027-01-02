@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -74,30 +75,29 @@ fun SerialLogScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("screen_serial"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        CalmCard(contentPadding = PaddingValues(14.dp)) {
+        CalmCard(contentPadding = PaddingValues(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
-                        text = tr(lang, "บันทึกซีเรียล Bluetooth SPP", "Bluetooth SPP Serial Log"),
-                        style = MaterialTheme.typography.titleMedium,
+                        text = tr(lang, "ล็อกซีเรียล", "Serial Log"),
+                        style = MaterialTheme.typography.titleLarge,
                         color = MbText
                     )
-                    Text(
-                        text = tr(
-                            lang,
-                            "สำหรับช่างเทสคำสั่งดิบ ELM327 / HC-05 / Votol",
-                            "Raw command console for ELM327 / HC-05 / Votol"
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MbTextMuted
+                    CalmStatusPill(
+                        label = if (ui.isConnected) tr(lang, "พร้อม", "Ready") else tr(lang, "รอต่อ", "Idle"),
+                        color = if (ui.isConnected) MbMint else MbTextFaint
                     )
                 }
                 Row {
@@ -107,23 +107,33 @@ fun SerialLogScreen(
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(ClipData.newPlainText("Motoboy Serial Log", text))
                             viewModel.showToast(
-                                tr(lang, "คัดลอกล็อกแล้ว ${logs.size} บรรทัด", "Copied ${logs.size} log lines")
+                                tr(lang, "คัดลอกแล้ว ${logs.size} บรรทัด", "Copied ${logs.size} lines")
                             )
                         },
                         modifier = Modifier.testTag("button_copy_logs")
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = tr(lang, "คัดลอกล็อก", "Copy logs"), tint = MbSky, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.ContentCopy,
+                            contentDescription = tr(lang, "คัดลอกล็อก", "Copy logs"),
+                            tint = MbSky,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     IconButton(
                         onClick = { viewModel.clearLogs() },
                         modifier = Modifier.testTag("button_clear_logs")
                     ) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = tr(lang, "ล้างล็อก", "Clear logs"), tint = MbPeach, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.DeleteSweep,
+                            contentDescription = tr(lang, "ล้างล็อก", "Clear logs"),
+                            tint = MbPeach,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier
@@ -132,10 +142,10 @@ fun SerialLogScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    "ALL" to tr(lang, "ทั้งหมด (${logs.size})", "All (${logs.size})"),
-                    "SEND" to tr(lang, "ส่ง TX", "TX"),
-                    "RECV" to tr(lang, "รับ RX", "RX"),
-                    "WARN" to tr(lang, "แจ้งเตือน", "Alerts")
+                    "ALL" to tr(lang, "ทั้งหมด", "All"),
+                    "SEND" to "TX",
+                    "RECV" to "RX",
+                    "WARN" to tr(lang, "เตือน", "Alert")
                 ).forEach { (key, label) ->
                     val selected = filterType == key
                     FilterChip(
@@ -166,9 +176,9 @@ fun SerialLogScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(MbSurfaceSunken)
-                .border(1.dp, MbLine, RoundedCornerShape(18.dp))
+                .border(1.dp, MbLine, RoundedCornerShape(16.dp))
                 .padding(12.dp)
         ) {
             if (filteredLogs.isEmpty()) {
@@ -179,7 +189,7 @@ fun SerialLogScreen(
                 ) {
                     Icon(Icons.Default.Terminal, contentDescription = null, tint = MbTextFaint, modifier = Modifier.size(28.dp))
                     Text(
-                        tr(lang, "ยังไม่มีข้อความซีเรียล", "No serial traffic yet"),
+                        tr(lang, "ยังไม่มีข้อมูล", "No traffic yet"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MbTextMuted
                     )
@@ -197,7 +207,7 @@ fun SerialLogScreen(
             }
         }
 
-        // Quick Serial Commands + Raw Input Bar
+        // Quick Commands + Raw Input Bar (no internal brand-book ID footer)
         CalmCard(contentPadding = PaddingValues(12.dp)) {
             Row(
                 modifier = Modifier
@@ -236,9 +246,9 @@ fun SerialLogScreen(
                     placeholder = {
                         Text(
                             text = if (ui.isConnected) {
-                                tr(lang, "พิมพ์คำสั่งเช่น ATRV, 010C...", "Type command e.g. ATRV, 010C...")
+                                "ATRV, 010C..."
                             } else {
-                                tr(lang, "เชื่อมต่อ BT ก่อนส่งคำสั่ง", "Connect BT to send commands")
+                                tr(lang, "ต่อ BT ก่อนส่งคำสั่ง", "Connect BT first")
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextFaint
@@ -271,27 +281,11 @@ fun SerialLogScreen(
                         .testTag("button_send_serial_cmd")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Send,
-                        contentDescription = "ส่งคำสั่งซีเรียล",
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = tr(lang, "ส่งคำสั่ง", "Send command"),
                         tint = if (ui.isConnected && commandText.isNotBlank()) MbOnLavender else MbTextFaint
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Motorboy Calm v2.0 • Face ID MB-33-MASTER-001",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFont),
-                    color = MbTextFaint
-                )
-                CalmStatusPill(
-                    label = if (ui.isConnected) tr(lang, "SPP พร้อม", "SPP Ready") else tr(lang, "สแตนด์บาย", "Standby"),
-                    color = if (ui.isConnected) MbMint else MbTextFaint
-                )
             }
         }
     }

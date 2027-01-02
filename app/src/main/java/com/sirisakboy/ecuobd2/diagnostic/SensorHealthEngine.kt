@@ -12,13 +12,13 @@ enum class SensorHealth(val labelTh: String, val labelEn: String) {
 }
 
 enum class SensorGroup(val labelTh: String, val labelEn: String) {
-    ENGINE_RPM("เครื่อง / ไฟจุดระเบิด", "Engine / Ignition"),
-    AIR_THROTTLE("คันเร่ง / อากาศ", "Throttle / Air"),
-    FUEL_EXHAUST("น้ำมัน / ไอเสีย", "Fuel / Exhaust"),
-    TEMP_POWER("ความร้อน / แบตเตอรี่", "Temp / Battery"),
-    SWITCH_SAFETY("สวิตช์ / รีเลย์", "Switches / Relays"),
-    EBIKE_POWER("ระบบไฟ / แบต E-Bike", "E-Bike Power"),
-    EBIKE_DRIVE("ขับเคลื่อน E-Bike", "E-Bike Drive");
+    ENGINE_RPM("เครื่อง", "Engine"),
+    AIR_THROTTLE("คันเร่ง/อากาศ", "Air/TPS"),
+    FUEL_EXHAUST("น้ำมัน/O2", "Fuel/O2"),
+    TEMP_POWER("ความร้อน/ไฟ", "Temp/V"),
+    SWITCH_SAFETY("สวิตช์", "Switch"),
+    EBIKE_POWER("แบต/ไฟ", "Power"),
+    EBIKE_DRIVE("ขับเคลื่อน", "Drive");
 
     fun label(lang: AppLanguage): String = tr(lang, labelTh, labelEn)
 }

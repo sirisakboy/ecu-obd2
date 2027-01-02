@@ -32,39 +32,39 @@ val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = KanitFont,
         fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         fontFeatureSettings = "tnum"
     ),
     headlineMedium = TextStyle(
         fontFamily = KanitFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 30.sp
+        fontSize = 20.sp,
+        lineHeight = 26.sp
     ),
     titleLarge = TextStyle(
         fontFamily = KanitFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
-        lineHeight = 27.sp
+        fontSize = 17.sp,
+        lineHeight = 23.sp
     ),
     titleMedium = TextStyle(
         fontFamily = NotoThaiFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 23.sp
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = NotoThaiFont,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 24.sp // ~1.7 Thai readability
+        fontSize = 13.sp,
+        lineHeight = 20.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = NotoThaiFont,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 22.sp
+        fontSize = 12.sp,
+        lineHeight = 18.sp
     ),
     labelLarge = TextStyle(
         fontFamily = NotoThaiFont,
@@ -75,14 +75,14 @@ val Typography = Typography(
     labelMedium = TextStyle(
         fontFamily = NotoThaiFont,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 17.sp
+        fontSize = 11.sp,
+        lineHeight = 15.sp
     ),
     labelSmall = TextStyle(
         fontFamily = NotoThaiFont,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
         letterSpacing = 0.2.sp
     )
 )

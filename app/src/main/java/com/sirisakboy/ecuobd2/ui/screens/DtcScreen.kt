@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.sirisakboy.ecuobd2.diagnostic.AppLanguage
 import com.sirisakboy.ecuobd2.diagnostic.DtcSeverity
 import com.sirisakboy.ecuobd2.diagnostic.ThaiDtcDictionary
 import com.sirisakboy.ecuobd2.diagnostic.VehicleCategory
@@ -50,12 +50,12 @@ fun DtcScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("screen_dtc"),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Action Header
+        // Action Header (language toggle lives globally in TopAppBar)
         item {
-            CalmCard(heroTint = true) {
+            CalmCard(heroTint = true, contentPadding = PaddingValues(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -63,31 +63,24 @@ fun DtcScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = tr(lang, "อ่าน / ล้างโค้ดปัญหา (DTC)", "Read / Clear DTCs"),
+                            text = tr(lang, "โค้ดปัญหา", "DTC Codes"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MbText
                         )
                         Text(
                             text = if (isMoto) {
-                                tr(
-                                    lang,
-                                    "มาตรฐาน OBD-II Mode 03 / 04 • ${ui.selectedProfile.shortName}",
-                                    "OBD-II Mode 03 / 04 • ${ui.selectedProfile.shortName}"
-                                )
+                                "Mode 03 / 04 · ${ui.selectedProfile.shortName}"
                             } else {
-                                tr(
-                                    lang,
-                                    "รหัสความผิดปกติรถไฟฟ้า SPP • ${ui.selectedProfile.shortName}",
-                                    "E-Bike SPP fault codes • ${ui.selectedProfile.shortName}"
-                                )
+                                "E-Bike SPP · ${ui.selectedProfile.shortName}"
                             },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MbTextMuted
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MbTextMuted,
+                            maxLines = 1
                         )
                     }
                     CalmStatusPill(
                         label = if (codes.isEmpty()) {
-                            tr(lang, "ไม่พบโค้ด", "No codes")
+                            tr(lang, "ปกติ", "Clear")
                         } else {
                             tr(lang, "${codes.size} โค้ด", "${codes.size} DTC")
                         },
@@ -96,69 +89,14 @@ fun DtcScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Quick inline Thai / EN toggle tailored for rural mechanics
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = tr(
-                            lang,
-                            "ภาษาคำอธิบายโค้ด & คำแนะนำช่าง",
-                            "Code descriptions & repair hints"
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MbTextFaint
-                    )
-                    Surface(
-                        color = MbSurfaceSunken,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, MbLine),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { viewModel.toggleLanguage(context) }
-                            .testTag("button_dtc_lang_toggle")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            listOf(AppLanguage.TH, AppLanguage.EN).forEach { option ->
-                                val selected = lang == option
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(
-                                            if (selected) MbLavender.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = option.shortLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MbLavenderSoft else MbTextFaint,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CalmPrimaryButton(
-                        text = tr(lang, "อ่านโค้ด (Read)", "Read DTC"),
+                        text = tr(lang, "อ่านโค้ด", "Read"),
                         icon = Icons.Default.Search,
                         onClick = {
                             if (ui.isConnected) viewModel.readDtcs() else viewModel.openDeviceSheet(context)
@@ -181,13 +119,13 @@ fun DtcScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.CleaningServices,
-                            contentDescription = tr(lang, "ล้างโค้ดปัญหา", "Clear trouble codes"),
+                            contentDescription = tr(lang, "ล้างโค้ด", "Clear codes"),
                             tint = if (ui.isConnected && codes.isNotEmpty()) MbPeach else MbTextFaint,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = tr(lang, "ล้างโค้ด (Clean)", "Clear DTC"),
+                            text = tr(lang, "ล้างโค้ด", "Clear"),
                             color = if (ui.isConnected && codes.isNotEmpty()) MbPeach else MbTextFaint,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -196,7 +134,7 @@ fun DtcScreen(
             }
         }
 
-        // Code list or calm empty state
+        // Code list or compact empty state
         if (codes.isEmpty()) {
             item {
                 CalmCard {
@@ -205,36 +143,28 @@ fun DtcScreen(
                             .fillMaxWidth()
                             .padding(vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (ui.isConnected) Icons.Default.VerifiedUser else Icons.Default.BluetoothSearching,
+                            imageVector = if (ui.isConnected) Icons.Default.VerifiedUser else Icons.AutoMirrored.Filled.BluetoothSearching,
                             contentDescription = null,
                             tint = if (ui.isConnected) MbMint else MbLavenderSoft,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         Text(
                             text = if (ui.isConnected) {
-                                tr(lang, "ยังไม่พบโค้ดปัญหาในระบบ", "No trouble codes found")
+                                tr(lang, "ไม่พบโค้ดปัญหา", "No trouble codes")
                             } else {
-                                tr(lang, "รอเชื่อมต่อ Bluetooth SPP", "Waiting for Bluetooth SPP")
+                                tr(lang, "รอเชื่อมต่อ BT", "Waiting for BT")
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = MbText
                         )
                         Text(
                             text = if (ui.isConnected) {
-                                tr(
-                                    lang,
-                                    "กด 'อ่านโค้ด (Read)' เพื่อตรวจซ้ำหลังจากซ่อมหรือขยับปลั๊กเซ็นเซอร์แล้ว",
-                                    "Tap 'Read DTC' to re-scan after repairing wiring or reseating sensor plugs."
-                                )
+                                tr(lang, "กด 'อ่านโค้ด' เพื่อสแกนซ้ำ", "Tap 'Read' to scan again")
                             } else {
-                                tr(
-                                    lang,
-                                    "เชื่อมต่อตัวแปลง Bluetooth เพื่ออ่านและล้างโค้ดปัญหาจากรถจริง",
-                                    "Connect a Bluetooth adapter to read and clear real trouble codes."
-                                )
+                                tr(lang, "แตะ 'ต่อ BT' ด้านบนเพื่อเริ่มอ่านโค้ด", "Tap 'BT' above to start reading")
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextMuted
@@ -250,7 +180,8 @@ fun DtcScreen(
                     modifier = Modifier
                         .clickable(enabled = isMoto) { viewModel.inspectFreezeFrame(code) }
                         .testTag("dtc_card_$code"),
-                    borderColor = badgeColor.copy(alpha = 0.42f)
+                    borderColor = badgeColor.copy(alpha = 0.42f),
+                    contentPadding = PaddingValues(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -268,49 +199,59 @@ fun DtcScreen(
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(text = info.title(lang), style = MaterialTheme.typography.titleMedium, color = MbText)
                     Text(
-                        text = if (lang.isThai) info.titleEn else info.titleTh,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MbTextFaint
+                        text = info.title(lang),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MbText
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(MbSurfaceSunken)
                             .border(1.dp, MbLine, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
+                            .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = tr(lang, "เช็กจุดนี้ก่อนเปลี่ยนอะไหล่", "Check here before buying parts"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MbSky
-                        )
-                        Text(text = info.checkFirst(lang), style = MaterialTheme.typography.bodyMedium, color = MbTextMuted)
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = tr(lang, "ช่วยประหยัดงบลูกค้า", "Budget-saving repair hint"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MbMint
-                        )
-                        Text(text = info.saveCostTip(lang), style = MaterialTheme.typography.bodyMedium, color = MbTextMuted)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = tr(lang, "เช็กก่อน", "Check first"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MbSky
+                            )
+                            Text(text = info.checkFirst(lang), style = MaterialTheme.typography.bodyMedium, color = MbTextMuted)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = tr(lang, "ประหยัดงบ", "Cost tip"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MbMint
+                            )
+                            Text(text = info.saveCostTip(lang), style = MaterialTheme.typography.bodyMedium, color = MbTextMuted)
+                        }
                     }
 
                     if (isMoto) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = tr(
-                                lang,
-                                "แตะการ์ดนี้เพื่อดูข้อมูล Freeze Frame ตอนเกิดโค้ด",
-                                "Tap card to inspect Freeze Frame snapshot"
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MbLavenderSoft
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = tr(lang, "Freeze Frame", "Freeze Frame"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MbLavenderSoft
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MbLavenderSoft,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -319,13 +260,13 @@ fun DtcScreen(
         // Readiness Monitors (Moto OBD-II only)
         if (isMoto && obd.hasReceivedData) {
             item {
-                CalmCard {
+                CalmCard(contentPadding = PaddingValues(14.dp)) {
                     Text(
-                        text = tr(lang, "สถานะความพร้อมระบบ (I/M Readiness)", "I/M Readiness Monitors"),
+                        text = tr(lang, "ความพร้อมระบบ (I/M)", "I/M Readiness"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MbText
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ObdConstants.READINESS_MONITORS.chunked(2).forEach { rowItems ->
                             Row(
@@ -340,13 +281,13 @@ fun DtcScreen(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(MbSurfaceSunken)
                                             .border(1.dp, MbLine, RoundedCornerShape(10.dp))
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(name, style = MaterialTheme.typography.labelSmall, color = MbTextMuted)
                                         Text(
-                                            text = if (ready) tr(lang, "พร้อม", "Ready") else tr(lang, "รอ", "Pending"),
+                                            text = if (ready) tr(lang, "พร้อม", "OK") else tr(lang, "รอ", "Wait"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (ready) MbMint else MbAmber,
                                             fontWeight = FontWeight.SemiBold
@@ -361,14 +302,14 @@ fun DtcScreen(
         }
     }
 
-    // Calm Clear Confirmation Dialog
+    // Clear Confirmation Dialog
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             containerColor = MbSurface,
             title = {
                 Text(
-                    text = tr(lang, "ยืนยันการล้างโค้ดปัญหา?", "Clear trouble codes?"),
+                    text = tr(lang, "ล้างโค้ดปัญหา?", "Clear DTC codes?"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MbText
                 )
@@ -377,8 +318,8 @@ fun DtcScreen(
                 Text(
                     text = tr(
                         lang,
-                        "ควรถ่ายรูปหรือจดรหัสปัญหาไว้ก่อน และตรวจปลั๊ก/สายไฟเรียบร้อยแล้ว หากสาเหตุยังไม่หาย โค้ดจะกลับมาใหม่เมื่อใช้งานจริง",
-                        "Photograph or note down the codes first. If the underlying fault isn't fixed, codes will return on the next ride."
+                        "จดรหัสไว้ก่อนล้าง หากจุดเสียยังไม่แก้โค้ดจะกลับมาใหม่",
+                        "Note codes first. Unfixed faults will reappear."
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MbTextMuted
@@ -392,7 +333,7 @@ fun DtcScreen(
                     },
                     modifier = Modifier.testTag("button_confirm_clear_dtc")
                 ) {
-                    Text(tr(lang, "ล้างโค้ดได้เลย", "Clear codes"), color = MbPeach, fontWeight = FontWeight.SemiBold)
+                    Text(tr(lang, "ล้างโค้ด", "Clear"), color = MbPeach, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -412,26 +353,26 @@ fun DtcScreen(
             title = {
                 Column {
                     Text(
-                        text = "Freeze Frame: ${ff.code}",
+                        text = "Freeze Frame · ${ff.code}",
                         style = MaterialTheme.typography.titleLarge,
                         color = MbSky
                     )
-                    Text(text = guidance.title(lang), style = MaterialTheme.typography.labelMedium, color = MbTextMuted)
+                    Text(text = guidance.title(lang), style = MaterialTheme.typography.labelSmall, color = MbTextMuted)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FreezeValueRow(tr(lang, "รอบเครื่อง (RPM)", "Engine RPM"), ff.rpm?.let { "%.0f rpm".format(it) } ?: "--")
+                    FreezeValueRow("RPM", ff.rpm?.let { "%.0f rpm".format(it) } ?: "--")
                     FreezeValueRow(tr(lang, "ความเร็ว", "Speed"), ff.speedKmh?.let { "%.0f km/h".format(it) } ?: "--")
-                    FreezeValueRow(tr(lang, "ความร้อน (ECT)", "Coolant Temp (ECT)"), ff.coolantC?.let { "%.1f °C".format(it) } ?: "--")
-                    FreezeValueRow(tr(lang, "คันเร่ง (TPS)", "Throttle (TPS)"), ff.throttlePct?.let { "%.1f %%".format(it) } ?: "--")
-                    FreezeValueRow(tr(lang, "แรงดันแบต", "Battery Voltage"), ff.voltage?.let { "%.2f V".format(it) } ?: "--")
-                    FreezeValueRow(tr(lang, "อุณหภูมิอากาศ", "Intake Air Temp"), ff.airTempC?.let { "%.1f °C".format(it) } ?: "--")
+                    FreezeValueRow("ECT", ff.coolantC?.let { "%.1f °C".format(it) } ?: "--")
+                    FreezeValueRow("TPS", ff.throttlePct?.let { "%.1f %%".format(it) } ?: "--")
+                    FreezeValueRow(tr(lang, "แบต", "Volt"), ff.voltage?.let { "%.2f V".format(it) } ?: "--")
+                    FreezeValueRow("IAT", ff.airTempC?.let { "%.1f °C".format(it) } ?: "--")
                 }
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.closeFreezeFrame() }) {
-                    Text(tr(lang, "ปิดหน้าต่าง", "Close"), color = MbLavenderSoft)
+                    Text(tr(lang, "ปิด", "Close"), color = MbLavenderSoft)
                 }
             }
         )

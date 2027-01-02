@@ -12,11 +12,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -46,10 +47,10 @@ fun CalmCard(
     modifier: Modifier = Modifier,
     heroTint: Boolean = false,
     borderColor: Color = MbLine,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(14.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(18.dp)
     val bgModifier = if (heroTint) {
         Modifier.background(
             brush = Brush.linearGradient(
@@ -185,7 +186,7 @@ fun LiveDynoChart(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .height(190.dp)
             .clip(shape)
             .background(MbSurfaceSunken)
             .border(1.dp, MbLine, shape)
@@ -239,7 +240,7 @@ fun LiveDynoChart(
             }
         }
 
-        // Calm empty state when disconnected or waiting for real samples
+        // Clean empty state when waiting for real samples
         if (points.size < 2) {
             Column(
                 modifier = Modifier
@@ -250,6 +251,7 @@ fun LiveDynoChart(
             ) {
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(44.dp)
                         .clip(CircleShape)
                         .background(MbLavender.copy(alpha = 0.14f))
@@ -257,26 +259,26 @@ fun LiveDynoChart(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.BluetoothSearching,
-                        contentDescription = tr(lang, "รอเชื่อมต่อ Bluetooth SPP", "Waiting for Bluetooth SPP"),
+                        imageVector = Icons.AutoMirrored.Filled.BluetoothSearching,
+                        contentDescription = tr(lang, "เชื่อมต่อ Bluetooth", "Connect Bluetooth"),
                         tint = MbLavenderSoft,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Text(
                     text = if (isConnected) {
-                        tr(lang, "รอรับข้อมูลรอบเครื่อง / คันเร่ง...", "Waiting for RPM / throttle data...")
+                        tr(lang, "รอข้อมูลสด...", "Waiting for live data...")
                     } else {
-                        tr(lang, "ยังไม่มีกราฟไดโน่", "No dyno trace yet")
+                        tr(lang, "ยังไม่มีกราฟ", "No trace yet")
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = MbText
                 )
                 Text(
                     text = if (isConnected) {
-                        tr(lang, "ลองบิดคันเร่งเบาๆ เพื่อสร้างกราฟจากค่าสดจริง", "Gently open throttle to plot live data")
+                        tr(lang, "บิดคันเร่งเบาๆ เพื่อเริ่มบันทึก", "Open throttle gently to plot")
                     } else {
-                        tr(lang, "เชื่อมต่อ Bluetooth SPP เพื่อบันทึกกราฟจากรถจริง", "Connect Bluetooth SPP to record live pulls")
+                        tr(lang, "แตะเพื่อต่อ BT และเริ่มวัด", "Tap to connect BT")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MbTextMuted
@@ -429,7 +431,7 @@ fun CalmArcGauge(
 
             Box(
                 modifier = Modifier
-                    .size(134.dp)
+                    .size(124.dp)
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -462,14 +464,16 @@ fun CalmArcGauge(
                         text = readout,
                         fontFamily = JetBrainsMonoFont,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 23.sp,
+                        fontSize = 21.sp,
                         color = readoutColor,
-                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
+                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1
                     )
                     Text(
                         text = unit,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MbTextMuted
+                        color = MbTextMuted,
+                        maxLines = 1
                     )
                 }
             }

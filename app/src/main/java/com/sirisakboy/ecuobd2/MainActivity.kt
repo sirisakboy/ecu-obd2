@@ -46,8 +46,8 @@ enum class AppDestination(
 ) {
     DYNO("dyno", "ไดโน่", "Dyno", Icons.Filled.Speed, Icons.Outlined.Speed),
     SENSORS("sensors", "เซ็นเซอร์", "Sensors", Icons.Filled.Sensors, Icons.Outlined.Sensors),
-    DTC("dtc", "โค้ดปัญหา", "DTC", Icons.Filled.BuildCircle, Icons.Outlined.BuildCircle),
-    SERIAL("serial", "ซีเรียล", "Serial", Icons.Filled.Terminal, Icons.Outlined.Terminal);
+    DTC("dtc", "โค้ด", "DTC", Icons.Filled.BuildCircle, Icons.Outlined.BuildCircle),
+    SERIAL("serial", "ล็อก", "Log", Icons.Filled.Terminal, Icons.Outlined.Terminal);
 
     fun title(lang: AppLanguage): String = tr(lang, titleTh, titleEn)
 }
@@ -143,67 +143,53 @@ class MainActivity : ComponentActivity() {
                                     title = {
                                         Column {
                                             Text(
-                                                text = "Motoboy Dyno",
+                                                text = "Motoboy",
                                                 style = MaterialTheme.typography.titleLarge,
-                                                color = MbText
+                                                color = MbText,
+                                                maxLines = 1
                                             )
                                             Text(
-                                                text = tr(
-                                                    lang,
-                                                    "ไดโน่เทส • เช็กเซ็นเซอร์ไม่ต้องถอดชุดสี",
-                                                    "Dyno Test • Fairing-safe sensor checks"
-                                                ),
+                                                text = ui.connectedDevice?.name ?: ui.selectedProfile.shortName,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MbTextMuted,
+                                                color = if (ui.isConnected) MbMint else MbTextMuted,
                                                 maxLines = 1
                                             )
                                         }
                                     },
                                     actions = {
-                                        // Thai / EN diagnostic language toggle
-                                        Surface(
-                                            color = MbLavender.copy(alpha = 0.14f),
-                                            shape = RoundedCornerShape(999.dp),
-                                            border = BorderStroke(1.dp, MbLavenderSoft.copy(alpha = 0.4f)),
+                                        // Single global Thai / EN toggle
+                                        Box(
                                             modifier = Modifier
-                                                .padding(end = 6.dp)
-                                                .heightIn(min = 48.dp)
-                                                .clip(RoundedCornerShape(999.dp))
+                                                .minimumInteractiveComponentSize()
                                                 .clickable { viewModel.toggleLanguage(context) }
-                                                .testTag("topbar_lang_toggle")
+                                                .padding(horizontal = 4.dp)
+                                                .testTag("topbar_lang_toggle"),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            Surface(
+                                                color = MbLavender.copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(999.dp),
+                                                border = BorderStroke(1.dp, MbLavenderSoft.copy(alpha = 0.35f))
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Translate,
-                                                    contentDescription = tr(lang, "สลับภาษา ไทย/อังกฤษ", "Toggle Thai/English language"),
-                                                    tint = MbLavenderSoft,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
                                                 Text(
                                                     text = lang.shortLabel,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MbLavenderSoft
+                                                    color = MbLavenderSoft,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                                 )
                                             }
                                         }
 
+                                        // Single global Bluetooth SPP connect/disconnect control
                                         val pillColor = when {
                                             ui.isConnected -> MbMint
                                             ui.isConnecting -> MbAmber
-                                            else -> MbLavenderSoft
+                                            else -> MbSky
                                         }
-                                        Surface(
-                                            color = pillColor.copy(alpha = 0.14f),
-                                            shape = RoundedCornerShape(999.dp),
-                                            border = BorderStroke(1.dp, pillColor.copy(alpha = 0.38f)),
+                                        Box(
                                             modifier = Modifier
-                                                .padding(end = 10.dp)
-                                                .heightIn(min = 48.dp)
-                                                .clip(RoundedCornerShape(999.dp))
+                                                .padding(end = 8.dp)
+                                                .minimumInteractiveComponentSize()
                                                 .clickable {
                                                     if (ui.isConnected) {
                                                         viewModel.disconnectBluetooth()
@@ -211,28 +197,35 @@ class MainActivity : ComponentActivity() {
                                                         viewModel.openDeviceSheet(context)
                                                     }
                                                 }
-                                                .testTag("topbar_bt_chip")
+                                                .testTag("topbar_bt_chip"),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            Surface(
+                                                color = pillColor.copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(999.dp),
+                                                border = BorderStroke(1.dp, pillColor.copy(alpha = 0.42f))
                                             ) {
-                                                Icon(
-                                                    imageVector = if (ui.isConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
-                                                    contentDescription = tr(lang, "สถานะ Bluetooth SPP", "Bluetooth SPP status"),
-                                                    tint = pillColor,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Text(
-                                                    text = when {
-                                                        ui.isConnected -> "BT OK"
-                                                        ui.isConnecting -> "..."
-                                                        else -> tr(lang, "ต่อ BT", "BT")
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = pillColor
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (ui.isConnected) Icons.Default.BluetoothConnected else Icons.Default.Bluetooth,
+                                                        contentDescription = tr(lang, "เชื่อมต่อหรือตัด Bluetooth SPP", "Connect or disconnect Bluetooth SPP"),
+                                                        tint = pillColor,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Text(
+                                                        text = when {
+                                                            ui.isConnected -> tr(lang, "เชื่อมต่อ", "ON")
+                                                            ui.isConnecting -> "..."
+                                                            else -> tr(lang, "ต่อ BT", "BT")
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = pillColor
+                                                    )
+                                                }
                                             }
                                         }
                                     },

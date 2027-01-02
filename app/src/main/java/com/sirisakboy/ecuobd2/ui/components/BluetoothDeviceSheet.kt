@@ -71,13 +71,13 @@ fun BluetoothDeviceSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = tr(lang, "เลือกอุปกรณ์ Bluetooth SPP", "Select Bluetooth SPP Device"),
+                        text = tr(lang, "อุปกรณ์ Bluetooth", "Bluetooth Devices"),
                         style = MaterialTheme.typography.titleLarge,
                         color = MbText
                     )
                     Text(
-                        text = tr(lang, "รองรับ ELM327 BT / HC-05 / HC-06 / ESP32 Serial", "Supports ELM327 BT / HC-05 / HC-06 / ESP32 Serial"),
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "ELM327 · HC-05 · ESP32 SPP",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MbTextMuted
                     )
                 }
@@ -108,14 +108,14 @@ fun BluetoothDeviceSheet(
                             Text(
                                 text = tr(
                                     lang,
-                                    "ต้องอนุญาตสิทธิ์ Bluetooth เพื่ออ่านรายการอะแดปเตอร์ที่จับคู่ไว้",
-                                    "Bluetooth permission is required to list paired adapters"
+                                    "เปิดสิทธิ์ Bluetooth เพื่อแสดงรายการอุปกรณ์",
+                                    "Allow Bluetooth to list paired devices"
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MbText
                             )
                             CalmPrimaryButton(
-                                text = tr(lang, "อนุญาตสิทธิ์ Bluetooth", "Grant Bluetooth Permission"),
+                                text = tr(lang, "อนุญาต Bluetooth", "Allow Bluetooth"),
                                 icon = Icons.Default.Bluetooth,
                                 onClick = {
                                     permissionLauncher.launch(BluetoothSppHelper.requiredPermissions())
@@ -131,14 +131,14 @@ fun BluetoothDeviceSheet(
                         Text(
                             text = tr(
                                 lang,
-                                "Bluetooth ในมือถือปิดอยู่ กรุณาเปิดก่อนเชื่อมต่อ",
-                                "Phone Bluetooth is turned off. Please enable it to connect."
+                                "กรุณาเปิด Bluetooth ก่อนเชื่อมต่อ",
+                                "Turn on Bluetooth to connect"
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbText
                         )
                         CalmPrimaryButton(
-                            text = tr(lang, "เปิดการตั้งค่า Bluetooth", "Open Bluetooth Settings"),
+                            text = tr(lang, "เปิดตั้งค่า BT", "Bluetooth Settings"),
                             icon = Icons.Default.SettingsBluetooth,
                             onClick = {
                                 context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
@@ -157,18 +157,18 @@ fun BluetoothDeviceSheet(
                             imageVector = Icons.Default.BluetoothDisabled,
                             contentDescription = null,
                             tint = MbTextFaint,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                         Text(
-                            text = tr(lang, "ยังไม่พบอุปกรณ์ที่จับคู่ไว้", "No paired devices found"),
+                            text = tr(lang, "ไม่พบอุปกรณ์ที่จับคู่", "No paired devices"),
                             style = MaterialTheme.typography.titleMedium,
                             color = MbText
                         )
                         Text(
                             text = tr(
                                 lang,
-                                "1. เปิดสวิตช์กุญแจและเสียบตัวแปลงที่รถ\n2. ไปตั้งค่า Bluetooth แล้วจับคู่ (รหัสผ่านมักเป็น 1234 หรือ 0000)\n3. กลับมากดรีเฟรชด้านบน",
-                                "1. Turn ignition ON and plug adapter into the bike\n2. Pair in Bluetooth Settings (PIN is usually 1234 or 0000)\n3. Return and tap refresh above"
+                                "1. เสียบตัวแปลงและเปิดกุญแจ\n2. จับคู่ในตั้งค่า BT (PIN 1234 / 0000)\n3. กลับมากดรีเฟรช",
+                                "1. Plug in adapter & turn key ON\n2. Pair in BT Settings (PIN 1234 / 0000)\n3. Return and tap refresh"
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MbTextMuted
@@ -184,7 +184,7 @@ fun BluetoothDeviceSheet(
                         ) {
                             Icon(Icons.Default.SettingsBluetooth, contentDescription = null, tint = MbLavenderSoft, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(tr(lang, "ไปหน้าตั้งค่า Bluetooth", "Bluetooth Settings"), color = MbLavenderSoft)
+                            Text(tr(lang, "ตั้งค่า BT", "BT Settings"), color = MbLavenderSoft)
                         }
                     }
                 }
