@@ -8,8 +8,9 @@ name: Build APK
 #   AGP 8.8.0 (gradle/libs.versions.toml) → Gradle >= 8.10.2, JDK 17, SDK 35
 
 on:
+  # `main` plus the repo default branch — merges there must also build an APK.
   push:
-    branches: [main]
+    branches: [main, 'arena/01a041ff-ecu-obd2']
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -19,7 +20,7 @@ on:
       - 'scripts/**'
       - '.github/workflows/ci.yml'
   pull_request:
-    branches: [main]
+    branches: [main, 'arena/01a041ff-ecu-obd2']
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -90,13 +91,56 @@ jobs:
           cache-provider: basic
           dependency-graph: disabled
 
+      # Output is tee'd to a log so the failure step below can surface the
+      # actual Kotlin compiler errors / failing tests as annotations.
+      # --continue makes one run report both test failures and compile errors.
       - name: Test and build (normal path — a red test means no APK)
         if: ${{ !inputs.skip_tests }}
-        run: gradle testDebugUnitTest assembleDebug --no-daemon --console=plain --stacktrace --warning-mode=all
+        run: |
+          set -o pipefail
+          gradle testDebugUnitTest assembleDebug --continue --no-daemon --console=plain --stacktrace --warning-mode=all 2>&1 | tee gradle-build.log
 
       - name: Build only (emergency path, tests skipped)
         if: ${{ inputs.skip_tests }}
-        run: gradle assembleDebug --no-daemon --console=plain --stacktrace --warning-mode=all
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --console=plain --stacktrace --warning-mode=all 2>&1 | tee gradle-build.log
+
+      - name: Surface build errors as annotations
+        if: failure()
+        run: |
+          set -uo pipefail
+          if [ -f gradle-build.log ]; then
+            echo "--- Kotlin/Gradle errors (first 40) ---"
+            grep -E '^(e:|> Task .*FAILED|FAILURE:)' gradle-build.log | head -40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          python3 - <<'PYEOF'
+          import glob, xml.etree.ElementTree as ET
+          for path in sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml')):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception:
+                  continue
+              for tc in root.iter('testcase'):
+                  for kind in ('failure', 'error'):
+                      for fail in tc.findall(kind):
+                          msg = ' '.join((fail.get('message') or '').split())[:300]
+                          print(f"::error::{tc.get('classname')}::{tc.get('name')} — {msg}")
+          PYEOF
+          true
+
+      - name: Upload build diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-diagnostics-${{ github.run_number }}
+          path: |
+            gradle-build.log
+            app/build/test-results/
+            app/build/reports/tests/
+          if-no-files-found: ignore
 
       - name: Verify APK
         run: |
@@ -134,7 +178,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     # push หรือกดยิงเอง (workflow_dispatch) บน main ก็ออก Release ได้ — จำเป็นตอนฉุกเฉินที่ไม่มี commit ใหม่
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arena/01a041ff-ecu-obd2') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -160,13 +204,17 @@ jobs:
           - Honda K-line bike ECU flashing & DTC inspection
           - Built-in virtual motorcycle engine simulator
           EOF
-          echo "" >> notes.md
-          echo "Commit: ${{ github.sha }}" >> notes.md
-          echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> notes.md
           title="APK build #${{ github.run_number }}"
+          {
+            echo ""
+            echo "Commit: ${{ github.sha }}"
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            if [ "${{ inputs.skip_tests }}" = "true" ]; then
+              echo ""
+              echo "> ⚠ Built with \`skip_tests=true\` — ข้าม Kotlin unit tests + static checks"
+            fi
+          } >> notes.md
           if [ "${{ inputs.skip_tests }}" = "true" ]; then
-            echo "" >> notes.md
-            echo "> ⚠ Built with \`skip_tests=true\` — ข้าม Kotlin unit tests + static checks" >> notes.md
             title="$title (tests skipped)"
           fi
           # Re-runs reuse the tag instead of failing on "release already exists".

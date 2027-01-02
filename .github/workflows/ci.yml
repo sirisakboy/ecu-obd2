@@ -4,10 +4,12 @@ name: CI
 # The APK pipeline (unit tests + assembleDebug + release) lives in build-apk.yml.
 
 on:
+  # `main` plus the repo default branch (Arena session branch). Without the
+  # default-branch entry, pushes/merges there silently skip CI entirely.
   push:
-    branches: [main]
+    branches: [main, 'arena/01a041ff-ecu-obd2']
   pull_request:
-    branches: [main]
+    branches: [main, 'arena/01a041ff-ecu-obd2']
   workflow_dispatch:
 
 permissions:
@@ -98,7 +100,7 @@ jobs:
 
           echo "Smoke:"
           expect "$base/" 200
-          grep -q '<title>ECU OBD2' /tmp/body || { echo "::error::index.html looks wrong"; exit 1; }
+          grep -qiE '<title>(MotorBoy Workshop|ECU OBD2)' /tmp/body || { echo "::error::index.html looks wrong (unexpected <title>)"; exit 1; }
           expect "$base/js/ui/app.js" 200
           expect "$base/css/styles.css" 200
           expect "$base/js/protocol/elm327.js" 200
@@ -130,6 +132,14 @@ jobs:
 
       - name: actionlint (shellcheck included)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           files=$(find .github/workflows ci/workflows -maxdepth 1 -name '*.yml' 2>/dev/null | sort -u || true)
-          if [ -n "$files" ]; then actionlint $files; else actionlint; fi
+          status=0
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files" | xargs actionlint 2>&1 | tee actionlint.log || status=$?
+          else
+            actionlint 2>&1 | tee actionlint.log || status=$?
+          fi
+          # Surface findings as annotations — a bare exit code in the raw log is useless.
+          sed -E 's/^([^:]+):([0-9]+):[0-9]+: (.*)$/::error file=\1,line=\2::\3/' actionlint.log | grep '^::error' | head -50 || true
+          exit "$status"

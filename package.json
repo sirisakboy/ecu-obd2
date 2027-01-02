@@ -9,7 +9,7 @@
     "check": "node scripts/check.mjs",
     "ci:install": "node scripts/install-workflows.mjs",
     "ci:check": "node scripts/install-workflows.mjs --check",
-    "test": "node scripts/check.mjs && node test/protocol.test.mjs && node test/honda.test.mjs",
+    "test": "node scripts/check.mjs && node test/protocol.test.mjs && node test/honda.test.mjs && node test/dtc-clear-gate.test.mjs && node test/ecu-id-profiles.test.mjs && node test/honda-ecu-id-profiles.test.mjs",
     "build:android": "gradle assembleDebug",
     "test:android": "gradle testDebugUnitTest"
   },

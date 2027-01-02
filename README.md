@@ -12,7 +12,7 @@
 
 ```bash
 npm start          # → http://localhost:3000  (เปลี่ยนพอร์: PORT=8080 npm start)
-npm test           # 39 automated tests (OBD-II 20 + Honda K-line 19)
+npm test           # static check + automated tests (OBD-II 20 + Honda K-line 19 + DTC-gate/ECU-id)
 ```
 
 ## ใช้กับ OBD2 Bluetooth 📶
@@ -57,16 +57,13 @@ JS port ของโปรโตคอล Honda K-line จาก `eculib/honda.p
 ## APK + GitHub CI 📦
 
 ```
-ci/build-apk.yml               workflow (staged — see note below)
-android/                       Android WebView wrapper (AGP 8.5, minSdk 26)
+.github/workflows/             GitHub Actions (ใช้งานจริง) — source อยู่ที่ ci/workflows/
+app/                           Native Android app — Kotlin + Jetpack Compose (AGP 8.8, minSdk 26, targetSdk 35)
 ```
 
-- CI: JDK 17 + Android SDK + Gradle 8.7 → `assembleDebug` (debug-signed ติดตั้งได้เลย) → upload artifact + **publish GitHub Release** (prerelease `apk-<run>`)
-- APK = WebView โหลด web app ที่ bundle ใน assets — **Simulator mode ใช้ได้เต็มรูปแบบใน APK**
-- ข้อจำกัด: Android WebView ไม่เปิด Web Bluetooth/Web Serial → โหมด OBD2 Bluetooth / K-line จริงต้องใช้ **Chrome บน Android** (เปิดหน้าเว็บที่ deploy ไว้)
-
-> **⚠ เปิดใช้ CI:** ไฟล์ workflow ถูก staged ไว้ที่ `ci/build-apk.yml` เพราะ GitHub App ที่ใช้ push ไม่มีสิทธิ์แก้ `.github/workflows/`
-> → ให้ owner ของ repo **copy ไฟล์นี้ไปไว้ที่ `.github/workflows/build-apk.yml`** (สร้างไฟล์ใหม่ใน GitHub Web UI ได้เลย) หรือ grant สิทธิ์ `workflows` ให้ app แล้ว push commit เลื่อนไฟล์เข้าที่ CI จะ auto-build ทุก push/PR เข้า `main`
+- CI (`build-apk.yml`): JDK 17 + Android SDK 35 + Gradle 8.10.2 → static checks + JUnit unit tests (`testDebugUnitTest`) → `assembleDebug` (debug-signed ติดตั้งได้เลย) → upload artifact + **publish GitHub Release** (prerelease `apk-<run>`) เมื่อ push เข้า `main`/default branch
+- แก้ workflow ที่ `ci/workflows/*.yml` เสมอ แล้ว sync ด้วย `npm run ci:install` (ตรวจ drift ด้วย `npm run ci:check`) — ห้ามแก้ `.github/workflows/` ตรง ๆ
+- APK เป็น native app (ไม่ใช่ WebView) — มี OBD-II dashboard + Honda K-line + simulator ในตัวแอป
 
 ## โครงสร้าง
 
@@ -108,5 +105,5 @@ test/
 
 - Web Bluetooth/Serial รองรับเฉพาะ Chromium (Chrome/Edge) ผ่าน HTTPS
 - ROM read sub-command (`01 06`) เป็น convention ของ port นี้ — write frame ใช้รูปของ eculib โดยตรง
-- APK (WebView) ไม่ถึง Web Bluetooth/Serial → ใช้โหมดจริงผ่าน Chrome บน Android
+- APK เป็น native app ต่อ ELM327 ผ่าน Bluetooth SPP โดยตรง (ไม่ผ่าน Web Bluetooth) — ฟีเจอร์ ROM read/write ผ่าน USB serial ยังเป็นของ web app บน Chrome เป็นหลัก
 - Simulator เป็นค่าประมาณเพื่อ demo/ทดสอบ
