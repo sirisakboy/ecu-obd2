@@ -132,10 +132,14 @@ jobs:
 
       - name: actionlint (shellcheck included)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           files=$(find .github/workflows ci/workflows -maxdepth 1 -name '*.yml' 2>/dev/null | sort -u || true)
+          status=0
           if [ -n "$files" ]; then
-            printf '%s\n' "$files" | xargs actionlint
+            printf '%s\n' "$files" | xargs actionlint 2>&1 | tee actionlint.log || status=$?
           else
-            actionlint
+            actionlint 2>&1 | tee actionlint.log || status=$?
           fi
+          # Surface findings as annotations — a bare exit code in the raw log is useless.
+          sed -E 's/^([^:]+):([0-9]+):[0-9]+: (.*)$/::error file=\1,line=\2::\3/' actionlint.log | grep '^::error' | head -50 || true
+          exit "$status"
